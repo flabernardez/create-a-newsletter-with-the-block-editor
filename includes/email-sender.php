@@ -27,10 +27,13 @@ add_action('transition_post_status', 'canwbe_send_newsletter_to_subscribers', 10
  * Process newsletter sending
  */
 function canwbe_process_newsletter_sending($post) {
-    // Get recipient roles from meta field
-    $recipient_roles = get_post_meta($post->ID, 'canwbe_recipient_roles', true);
-    if (empty($recipient_roles)) {
-        $recipient_roles = array('newsletter_subscriber');
+    // Get recipient roles from meta field. If empty, do not send.
+    $recipient_roles = get_post_meta( $post->ID, 'canwbe_recipient_roles', true );
+    if ( empty( $recipient_roles ) ) {
+        canwbe_log( 'Newsletter published without recipient roles — skipping send', array(
+            'post_id' => $post->ID,
+        ) );
+        return;
     }
 
     // Get subscribers

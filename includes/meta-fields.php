@@ -49,7 +49,7 @@ function canwbe_register_newsletter_meta() {
         array(
             'type'              => 'array',
             'single'            => true,
-            'default'           => array('newsletter_subscriber'),
+            'default'           => array(),
             'sanitize_callback' => 'canwbe_sanitize_roles',
             'show_in_rest'      => array(
                 'schema' => array(
@@ -77,21 +77,27 @@ function canwbe_register_newsletter_meta() {
 add_action('init', 'canwbe_register_newsletter_meta');
 
 /**
- * Sanitize roles
+ * Sanitize roles.
+ *
+ * Allows an empty array so newsletters imported from other providers
+ * can be saved without recipient roles and will not trigger sending.
+ *
+ * @since 1.5.0
  */
-function canwbe_sanitize_roles($roles) {
-    global $wp_roles;
-    $all_roles = $wp_roles->roles;
-    $all_roles_keys = array_keys($all_roles);
-    $roles = (array) $roles;
-    $roles = array_intersect($roles, $all_roles_keys);
+function canwbe_sanitize_roles( $roles ) {
+	global $wp_roles;
 
-    // Ensure at least one role is selected
-    if (empty($roles)) {
-        $roles = array('newsletter_subscriber');
-    }
+	$roles = (array) $roles;
 
-    return $roles;
+	// Allow explicitly empty — no recipients, no sending.
+	if ( empty( $roles ) ) {
+		return array();
+	}
+
+	$all_roles_keys = array_keys( $wp_roles->roles );
+	$roles          = array_intersect( $roles, $all_roles_keys );
+
+	return $roles;
 }
 
 /**
