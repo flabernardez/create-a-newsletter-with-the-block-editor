@@ -36,6 +36,14 @@ function canwbe_subscribers_admin_page() {
         canwbe_handle_subscriber_actions();
     }
 
+    // Handle CSV import
+    if ( isset( $_POST['action'] ) && 'import_subscribers' === $_POST['action']
+        && isset( $_POST['canwbe_import_nonce'] )
+        && wp_verify_nonce( $_POST['canwbe_import_nonce'], 'canwbe_import_subscribers' )
+    ) {
+        canwbe_import_subscribers_from_csv();
+    }
+
     $subscribers = canwbe_get_all_subscribers();
     $total_subscribers = count($subscribers);
 
@@ -137,6 +145,20 @@ function canwbe_subscribers_admin_page() {
         <!-- Import/Export Section -->
         <div class="card" style="margin-top: 20px;">
             <h2><?php esc_html_e('Import/Export Subscribers', 'create-a-newsletter-with-the-block-editor'); ?></h2>
+
+            <h3><?php esc_html_e('Import Subscribers from CSV', 'create-a-newsletter-with-the-block-editor'); ?></h3>
+            <p>
+                <?php esc_html_e('Upload a CSV file with columns: Email, Registered Date, Display Name.', 'create-a-newsletter-with-the-block-editor'); ?>
+                <br>
+                <small><?php esc_html_e('The first row will be treated as headers and skipped. Existing emails will be skipped.', 'create-a-newsletter-with-the-block-editor'); ?></small>
+            </p>
+
+            <form method="post" action="" enctype="multipart/form-data" style="margin-bottom: 1.5em;">
+                <?php wp_nonce_field( 'canwbe_import_subscribers', 'canwbe_import_nonce' ); ?>
+                <input type="hidden" name="action" value="import_subscribers">
+                <input type="file" name="subscribers_csv" accept=".csv" required>
+                <?php submit_button( __( 'Import CSV', 'create-a-newsletter-with-the-block-editor' ), 'primary', 'submit', false ); ?>
+            </form>
 
             <h3><?php esc_html_e('Export Subscribers', 'create-a-newsletter-with-the-block-editor'); ?></h3>
             <p><?php esc_html_e('Download all subscribers as a CSV file.', 'create-a-newsletter-with-the-block-editor'); ?></p>
@@ -484,4 +506,161 @@ function canwbe_dashboard_widget_content() {
         }
     </style>
     <?php
+}
+
+/**
+ * Import subscribers from a CSV file.
+ *
+ * Expected CSV columns: Email, Registered Date, Display Name.
+ * The first row is treated as headers and skipped.
+ * Disables new user email notifications so imported users
+ * never receive a "new account" email.
+ *
+ * @since 1.5.0
+ */
+function canwbe_import_subscribers_from_csv() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		return;
+	}
+
+	if ( ! isset( $_FILES['subscribers_csv'] ) || $_FILES['subscribers_csv']['error'] !== UPLOAD_ERR_OK ) {
+		add_action( 'admin_notices', function () {
+			echo '<div class="notice notice-error"><p>' .
+				esc_html__( 'Error uploading the CSV file. Please try again.', 'create-a-newsletter-with-the-block-editor' ) .
+				'</p></div>';
+		} );
+		return;
+	}
+
+	$file_path = $_FILES['subscribers_csv']['tmp_name'];
+	$handle    = fopen( $file_path, 'r' );
+
+	if ( false === $handle ) {
+		add_action( 'admin_notices', function () {
+			echo '<div class="notice notice-error"><p>' .
+				esc_html__( 'Could not read the CSV file.', 'create-a-newsletter-with-the-block-editor' ) .
+				'</p></div>';
+		} );
+		return;
+	}
+
+	// Disable new user email notifications during the entire import.
+	add_filter( 'wp_send_new_user_notification_to_user', '__return_false' );
+	add_filter( 'wp_send_new_user_notification_to_admin', '__return_false' );
+
+	$imported = 0;
+	$skipped  = 0;
+	$errors   = 0;
+	$row      = 0;
+
+	while ( ( $data = fgetcsv( $handle, 0, ',' ) ) !== false ) {
+		$row++;
+
+		// Skip header row.
+		if ( 1 === $row ) {
+			continue;
+		}
+
+		// Skip empty rows.
+		if ( empty( $data[0] ) ) {
+			continue;
+		}
+
+		$email        = sanitize_email( trim( $data[0] ) );
+		$registered   = isset( $data[1] ) ? sanitize_text_field( trim( $data[1] ) ) : '';
+		$display_name = isset( $data[2] ) ? sanitize_text_field( trim( $data[2] ) ) : '';
+
+		// Validate email.
+		if ( ! is_email( $email ) ) {
+			$errors++;
+			canwbe_log( 'CSV import: invalid email on row ' . $row, array( 'email' => $email ) );
+			continue;
+		}
+
+		// Skip if user already exists.
+		if ( email_exists( $email ) ) {
+			$skipped++;
+			continue;
+		}
+
+		$user_data = array(
+			'user_login'   => $email,
+			'user_email'   => $email,
+			'display_name' => ! empty( $display_name ) ? $display_name : $email,
+			'role'         => 'newsletter_subscriber',
+		);
+
+		// Preserve original registration date if provided and valid.
+		if ( ! empty( $registered ) ) {
+			$timestamp = strtotime( $registered );
+			if ( false !== $timestamp ) {
+				$user_data['user_registered'] = gmdate( 'Y-m-d H:i:s', $timestamp );
+			}
+		}
+
+		$user_id = wp_insert_user( $user_data );
+
+		if ( is_wp_error( $user_id ) ) {
+			$errors++;
+			canwbe_log( 'CSV import: error creating user on row ' . $row, array(
+				'email' => $email,
+				'error' => $user_id->get_error_message(),
+			) );
+			continue;
+		}
+
+		// Generate unsubscribe token.
+		canwbe_generate_unsubscribe_token( $user_id );
+
+		$imported++;
+	}
+
+	fclose( $handle );
+
+	// Re-enable new user email notifications.
+	remove_filter( 'wp_send_new_user_notification_to_user', '__return_false' );
+	remove_filter( 'wp_send_new_user_notification_to_admin', '__return_false' );
+
+	canwbe_log( 'CSV import completed', array(
+		'imported' => $imported,
+		'skipped'  => $skipped,
+		'errors'   => $errors,
+	) );
+
+	$imported_count = $imported;
+	$skipped_count  = $skipped;
+	$error_count    = $errors;
+
+	add_action( 'admin_notices', function () use ( $imported_count, $skipped_count, $error_count ) {
+		$messages = array();
+
+		if ( $imported_count > 0 ) {
+			$messages[] = sprintf(
+				/* translators: %d: number of imported subscribers */
+				_n( '%d subscriber imported.', '%d subscribers imported.', $imported_count, 'create-a-newsletter-with-the-block-editor' ),
+				$imported_count
+			);
+		}
+
+		if ( $skipped_count > 0 ) {
+			$messages[] = sprintf(
+				/* translators: %d: number of skipped subscribers */
+				_n( '%d skipped (already exists).', '%d skipped (already exist).', $skipped_count, 'create-a-newsletter-with-the-block-editor' ),
+				$skipped_count
+			);
+		}
+
+		if ( $error_count > 0 ) {
+			$messages[] = sprintf(
+				/* translators: %d: number of errors */
+				_n( '%d error.', '%d errors.', $error_count, 'create-a-newsletter-with-the-block-editor' ),
+				$error_count
+			);
+		}
+
+		$type = ( $error_count > 0 && 0 === $imported_count ) ? 'error' : 'success';
+		echo '<div class="notice notice-' . esc_attr( $type ) . ' is-dismissible"><p>' .
+			esc_html( implode( ' ', $messages ) ) .
+			'</p></div>';
+	} );
 }
