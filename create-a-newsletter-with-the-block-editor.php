@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Create a Newsletter with the Block Editor
  * Description: Creates a newsletter in Substack style using the content editor.
- * Version: 1.5.0
+* Version:     1.7.1
  * Author: Flavia Bernárdez Rodríguez
  * Author URI: https://flabernardez.com
  * License: GPL v3 or later
