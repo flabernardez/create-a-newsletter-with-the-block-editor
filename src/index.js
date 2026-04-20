@@ -1,207 +1,253 @@
 import { registerBlockType } from '@wordpress/blocks';
-import { useBlockProps, InspectorControls } from '@wordpress/block-editor';
-import {
-	TextControl,
-	TextareaControl,
-	ToggleControl,
-	PanelBody,
-	PanelRow
-} from '@wordpress/components';
+import { useBlockProps, useInnerBlocksProps } from '@wordpress/block-editor';
 import { __ } from '@wordpress/i18n';
 import metadata from './block.json';
+import Edit from './edit';
+
+import './style.css';
+import './index.css';
+
+// Child block edit components
+import FormFieldEdit from './blocks/form-field/edit';
+import FormLabelEdit from './blocks/form-label/edit';
+import FormInputEdit from './blocks/form-input/edit';
+import PrivacyCheckboxEdit from './blocks/privacy-checkbox/edit';
+import GdprInfoEdit from './blocks/gdpr-info/edit';
+import SubmitButtonEdit from './blocks/submit-button/edit';
+import SuccessMessageEdit from './blocks/success-message/edit';
+import ErrorMessageEdit from './blocks/error-message/edit';
+
+// ─── Full supports shared by all child blocks ───────────────────
+
+const FULL_SUPPORTS = {
+	color: {
+		text: true,
+		background: true,
+		gradients: true,
+		link: true,
+		__experimentalDefaultControls: { text: true, background: true },
+	},
+	__experimentalBorder: {
+		color: true,
+		radius: true,
+		width: true,
+		style: true,
+		__experimentalDefaultControls: { color: true, radius: true, width: true, style: true },
+	},
+	spacing: {
+		padding: true,
+		margin: true,
+		blockGap: true,
+		__experimentalDefaultControls: { padding: true, margin: true },
+	},
+	typography: {
+		fontSize: true,
+		fontFamily: true,
+		fontStyle: true,
+		fontWeight: true,
+		lineHeight: true,
+		textDecoration: true,
+		textTransform: true,
+		letterSpacing: true,
+		__experimentalDefaultControls: { fontSize: true, fontFamily: true },
+	},
+	shadow: true,
+};
+
+// ─── Form Label ─────────────────────────────────────────────────
+
+registerBlockType( 'canwbe/form-label', {
+	apiVersion: 3,
+	title: __( 'Form Label', 'create-a-newsletter-with-the-block-editor' ),
+	category: 'widgets',
+	parent: [ 'canwbe/form-field' ],
+	icon: 'tag',
+	attributes: {
+		text: { type: 'string', default: '' },
+		showRequired: { type: 'boolean', default: false },
+	},
+	supports: FULL_SUPPORTS,
+	edit: FormLabelEdit,
+	save: () => null,
+} );
+
+// ─── Form Input ─────────────────────────────────────────────────
+
+registerBlockType( 'canwbe/form-input', {
+	apiVersion: 3,
+	title: __( 'Form Input', 'create-a-newsletter-with-the-block-editor' ),
+	category: 'widgets',
+	parent: [ 'canwbe/form-field' ],
+	icon: 'edit',
+	attributes: {
+		fieldType: { type: 'string', default: 'text' },
+		name: { type: 'string', default: '' },
+		placeholder: { type: 'string', default: '' },
+		required: { type: 'boolean', default: false },
+		style: {
+			type: 'object',
+			default: {
+				border: {
+					width: '1px',
+					style: 'solid',
+					color: '#cccccc',
+					radius: '4px',
+				},
+				spacing: {
+					padding: {
+						top: '0.75rem',
+						right: '0.75rem',
+						bottom: '0.75rem',
+						left: '0.75rem',
+					},
+				},
+			},
+		},
+	},
+	supports: FULL_SUPPORTS,
+	edit: FormInputEdit,
+	save: () => null,
+} );
+
+// ─── Form Field (container for label + input) ──────────────────
+
+registerBlockType( 'canwbe/form-field', {
+	apiVersion: 3,
+	title: __( 'Form Field', 'create-a-newsletter-with-the-block-editor' ),
+	category: 'widgets',
+	parent: [ 'canwbe/subscription-form' ],
+	icon: 'email',
+	attributes: {
+		name: { type: 'string', default: '' },
+	},
+	usesContext: [ 'canwbe/showNameField' ],
+	supports: FULL_SUPPORTS,
+	edit: FormFieldEdit,
+	save: function SaveFormField() {
+		const blockProps = useBlockProps.save( { className: 'canwbe-form-field' } );
+		const innerBlocksProps = useInnerBlocksProps.save( blockProps );
+		return <div { ...innerBlocksProps } />;
+	},
+} );
+
+// ─── Privacy Checkbox ───────────────────────────────────────────
+
+registerBlockType( 'canwbe/privacy-checkbox', {
+	apiVersion: 3,
+	title: __( 'Privacy Checkbox', 'create-a-newsletter-with-the-block-editor' ),
+	category: 'widgets',
+	parent: [ 'canwbe/subscription-form' ],
+	icon: 'shield',
+	attributes: {
+		text: { type: 'string', default: 'I accept the privacy policy' },
+		checkColor: { type: 'string', default: '#ffffff' },
+		checkedBackground: { type: 'string', default: '#0073aa' },
+		uncheckedBackground: { type: 'string', default: 'transparent' },
+		checkSvg: { type: 'string', default: '' },
+		checkboxSize: { type: 'string', default: '20px' },
+	},
+	supports: FULL_SUPPORTS,
+	edit: PrivacyCheckboxEdit,
+	save: () => null,
+} );
+
+// ─── GDPR Info ──────────────────────────────────────────────────
+
+registerBlockType( 'canwbe/gdpr-info', {
+	apiVersion: 3,
+	title: __( 'GDPR Info', 'create-a-newsletter-with-the-block-editor' ),
+	category: 'widgets',
+	parent: [ 'canwbe/subscription-form' ],
+	icon: 'info-outline',
+	attributes: {
+		text: { type: 'string', default: '' },
+	},
+	supports: FULL_SUPPORTS,
+	edit: GdprInfoEdit,
+	save: () => null,
+} );
+
+// ─── Submit Button ──────────────────────────────────────────────
+
+registerBlockType( 'canwbe/submit-button', {
+	apiVersion: 3,
+	title: __( 'Submit Button', 'create-a-newsletter-with-the-block-editor' ),
+	category: 'widgets',
+	parent: [ 'canwbe/subscription-form' ],
+	icon: 'button',
+	attributes: {
+		text: { type: 'string', default: 'Subscribe' },
+	},
+	supports: FULL_SUPPORTS,
+	edit: SubmitButtonEdit,
+	save: () => null,
+} );
+
+// ─── Success Message ────────────────────────────────────────────
+
+registerBlockType( 'canwbe/success-message', {
+	apiVersion: 3,
+	title: __( 'Success Message', 'create-a-newsletter-with-the-block-editor' ),
+	category: 'widgets',
+	parent: [ 'canwbe/subscription-form' ],
+	icon: 'yes-alt',
+	attributes: {
+		text: { type: 'string', default: 'Thank you for subscribing!' },
+		redirectUrl: { type: 'string', default: '' },
+	},
+	supports: FULL_SUPPORTS,
+	edit: SuccessMessageEdit,
+	save: () => null,
+} );
+
+// ─── Error Message ──────────────────────────────────────────────
+
+registerBlockType( 'canwbe/error-message', {
+	apiVersion: 3,
+	title: __( 'Error Message', 'create-a-newsletter-with-the-block-editor' ),
+	category: 'widgets',
+	parent: [ 'canwbe/subscription-form' ],
+	icon: 'warning',
+	attributes: {
+		text: { type: 'string', default: 'An error occurred. Please try again.' },
+	},
+	supports: FULL_SUPPORTS,
+	edit: ErrorMessageEdit,
+	save: () => null,
+} );
+
+// ─── Parent Block ───────────────────────────────────────────────
 
 registerBlockType( metadata.name, {
-	edit: function ( props ) {
-		const { attributes, setAttributes } = props;
-		const blockProps = useBlockProps();
+	edit: Edit,
 
-		const {
-			title,
-			description,
-			buttonText,
-			successMessage,
-			showNameField,
-			placeholderEmail,
-			placeholderName,
-			privacyText,
-			gdprText,
-			layout
-		} = attributes;
-
-		return (
-			<>
-				<InspectorControls>
-					<PanelBody
-						title={ __( 'Form Content', 'create-a-newsletter-with-the-block-editor' ) }
-						initialOpen={ true }
-					>
-						<TextControl
-							label={ __( 'Title', 'create-a-newsletter-with-the-block-editor' ) }
-							value={ title }
-							onChange={ ( value ) => setAttributes( { title: value } ) }
-							__nextHasNoMarginBottom
-						/>
-
-						<TextareaControl
-							label={ __( 'Description', 'create-a-newsletter-with-the-block-editor' ) }
-							value={ description }
-							onChange={ ( value ) => setAttributes( { description: value } ) }
-							__nextHasNoMarginBottom
-						/>
-
-						<TextControl
-							label={ __( 'Button Text', 'create-a-newsletter-with-the-block-editor' ) }
-							value={ buttonText }
-							onChange={ ( value ) => setAttributes( { buttonText: value } ) }
-							__nextHasNoMarginBottom
-						/>
-
-						<TextControl
-							label={ __( 'Success Message', 'create-a-newsletter-with-the-block-editor' ) }
-							value={ successMessage }
-							onChange={ ( value ) => setAttributes( { successMessage: value } ) }
-							__nextHasNoMarginBottom
-						/>
-
-						<ToggleControl
-							label={ __( 'Show Name Field', 'create-a-newsletter-with-the-block-editor' ) }
-							checked={ showNameField }
-							onChange={ ( value ) => setAttributes( { showNameField: value } ) }
-							__nextHasNoMarginBottom
-						/>
-
-						<PanelRow>
-							<label style={ { marginBottom: '8px' } }>
-								{ __( 'Fields Layout', 'create-a-newsletter-with-the-block-editor' ) }
-							</label>
-						</PanelRow>
-						<PanelRow>
-							<select
-								value={ layout }
-								onChange={ ( e ) => setAttributes( { layout: e.target.value } ) }
-								style={ { width: '100%' } }
-							>
-								<option value="vertical">{ __( 'Vertical', 'create-a-newsletter-with-the-block-editor' ) }</option>
-								<option value="horizontal">{ __( 'Horizontal', 'create-a-newsletter-with-the-block-editor' ) }</option>
-							</select>
-						</PanelRow>
-					</PanelBody>
-
-					<PanelBody
-						title={ __( 'Placeholders', 'create-a-newsletter-with-the-block-editor' ) }
-						initialOpen={ false }
-					>
-						<TextControl
-							label={ __( 'Email Placeholder', 'create-a-newsletter-with-the-block-editor' ) }
-							value={ placeholderEmail }
-							onChange={ ( value ) => setAttributes( { placeholderEmail: value } ) }
-							__nextHasNoMarginBottom
-						/>
-
-						{ showNameField && (
-							<TextControl
-								label={ __( 'Name Placeholder', 'create-a-newsletter-with-the-block-editor' ) }
-								value={ placeholderName }
-								onChange={ ( value ) => setAttributes( { placeholderName: value } ) }
-								__nextHasNoMarginBottom
-							/>
-						) }
-					</PanelBody>
-
-					<PanelBody
-						title={ __( 'Privacy & GDPR', 'create-a-newsletter-with-the-block-editor' ) }
-						initialOpen={ false }
-					>
-						<TextControl
-							label={ __( 'Privacy Checkbox Text', 'create-a-newsletter-with-the-block-editor' ) }
-							value={ privacyText }
-							onChange={ ( value ) => setAttributes( { privacyText: value } ) }
-							__nextHasNoMarginBottom
-						/>
-
-						<TextareaControl
-							label={ __( 'GDPR Information Text', 'create-a-newsletter-with-the-block-editor' ) }
-							value={ gdprText }
-							onChange={ ( value ) => setAttributes( { gdprText: value } ) }
-							rows={ 5 }
-							__nextHasNoMarginBottom
-						/>
-					</PanelBody>
-				</InspectorControls>
-
-				<div { ...blockProps }>
-					<div className="canwbe-subscription-form-wrapper">
-						<div className="canwbe-subscription-form-container">
-							<h3 className="canwbe-subscription-form-title">
-								{ title }
-							</h3>
-
-							<p className="canwbe-subscription-form-description">
-								{ description }
-							</p>
-
-							<div className={ `canwbe-form-fields canwbe-layout-${ layout || 'vertical' }` }>
-								{ showNameField && (
-									<div className="canwbe-form-field">
-										<label className="canwbe-field-label">{ __( 'Name', 'create-a-newsletter-with-the-block-editor' ) }</label>
-										<input
-											type="text"
-											placeholder={ placeholderName }
-											className="canwbe-form-input canwbe-name-input"
-											disabled
-										/>
-									</div>
-								) }
-
-								<div className="canwbe-form-field">
-									<label className="canwbe-field-label">{ __( 'Email', 'create-a-newsletter-with-the-block-editor' ) }</label>
-									<input
-										type="email"
-										placeholder={ placeholderEmail }
-										className="canwbe-form-input canwbe-email-input"
-										disabled
-									/>
-								</div>
-
-								<div className="canwbe-form-field canwbe-privacy-field">
-									<label className="canwbe-privacy-label">
-										<input
-											type="checkbox"
-											className="canwbe-privacy-checkbox"
-											disabled
-										/>
-										<span className="canwbe-privacy-text">{ privacyText }</span>
-									</label>
-								</div>
-
-								{ gdprText && (
-									<div className="canwbe-form-field canwbe-gdpr-field">
-										<p className="canwbe-gdpr-text">{ gdprText }</p>
-									</div>
-								) }
-
-								<div className="canwbe-form-field canwbe-button-field">
-									<button
-										type="button"
-										className="wp-block-button__link wp-element-button canwbe-form-button"
-										disabled
-									>
-										{ buttonText }
-									</button>
-								</div>
-							</div>
-
-							<div className="canwbe-editor-notice">
-								{ __( 'Preview: This form will be functional on the frontend.', 'create-a-newsletter-with-the-block-editor' ) }
-							</div>
-						</div>
-					</div>
-				</div>
-			</>
-		);
+	save: function Save() {
+		const blockProps = useBlockProps.save( {
+			className: 'canwbe-subscription-form-wrapper',
+		} );
+		const innerBlocksProps = useInnerBlocksProps.save( blockProps );
+		return <div { ...innerBlocksProps } />;
 	},
 
-	save: function () {
-		return null;
-	}
+	deprecated: [
+		{
+			attributes: {
+				...metadata.attributes,
+				title: { type: 'string', default: 'Subscribe to Newsletter' },
+				description: { type: 'string', default: 'Stay updated with our latest news and updates.' },
+				buttonText: { type: 'string', default: 'Subscribe' },
+				successMessage: { type: 'string', default: 'Thank you for subscribing!' },
+				placeholderEmail: { type: 'string', default: 'Your email address' },
+				placeholderName: { type: 'string', default: 'Your name (optional)' },
+				privacyText: { type: 'string', default: 'I accept the privacy policy' },
+				gdprText: { type: 'string', default: '' },
+				alignment: { type: 'string', default: 'left' },
+				layout: { type: 'string', default: 'vertical' },
+			},
+			supports: metadata.supports,
+			save() {
+				return null;
+			},
+		},
+	],
 } );
