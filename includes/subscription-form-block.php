@@ -604,23 +604,43 @@ function canwbe_handle_ajax_subscription() {
 		wp_send_json_error( array( 'message' => __( 'You must accept the privacy policy to subscribe.', 'create-a-newsletter-with-the-block-editor' ) ) );
 	}
 
+	$confirmation_message = __( 'Please check your email to confirm your subscription.', 'create-a-newsletter-with-the-block-editor' );
+
+	// Existing user: check status and resend if needed.
 	if ( email_exists( $email ) ) {
 		$existing_user = get_user_by( 'email', $email );
+
+		// Already confirmed subscriber.
 		if ( $existing_user && canwbe_is_newsletter_subscriber( $existing_user->ID ) ) {
-			wp_send_json_error( array( 'message' => __( 'You are already subscribed to our newsletter.', 'create-a-newsletter-with-the-block-editor' ) ) );
-		} elseif ( $existing_user ) {
-			$existing_user->add_role( 'newsletter_subscriber' );
-			canwbe_generate_unsubscribe_token( $existing_user->ID );
+			$confirmed = get_user_meta( $existing_user->ID, 'canwbe_email_confirmed', true );
+			if ( '1' === $confirmed ) {
+				wp_send_json_error( array( 'message' => __( 'You are already subscribed to our newsletter.', 'create-a-newsletter-with-the-block-editor' ) ) );
+			}
+		}
+
+		// Pending confirmation: resend email.
+		if ( $existing_user ) {
+			$confirmed = get_user_meta( $existing_user->ID, 'canwbe_email_confirmed', true );
+			if ( '0' === $confirmed || '' === $confirmed ) {
+				canwbe_generate_confirmation_token( $existing_user->ID );
+				canwbe_send_confirmation_email( $existing_user->ID );
+				wp_send_json_success( array( 'message' => $confirmation_message ) );
+			}
+
+			// Existing WP user but not a subscriber: start opt-in flow.
+			canwbe_generate_confirmation_token( $existing_user->ID );
 			update_user_meta( $existing_user->ID, 'canwbe_privacy_accepted', current_time( 'mysql' ) );
-			wp_send_json_success( array( 'message' => __( 'Thank you! You have been subscribed to our newsletter.', 'create-a-newsletter-with-the-block-editor' ) ) );
+			canwbe_send_confirmation_email( $existing_user->ID );
+			wp_send_json_success( array( 'message' => $confirmation_message ) );
 		}
 	}
 
+	// New user: create with basic subscriber role (not newsletter_subscriber yet).
 	$user_data = array(
 		'user_login'   => $email,
 		'user_email'   => $email,
 		'display_name' => ! empty( $name ) ? $name : $email,
-		'role'         => 'newsletter_subscriber',
+		'role'         => 'subscriber',
 	);
 
 	$user_id = wp_insert_user( $user_data );
@@ -629,16 +649,17 @@ function canwbe_handle_ajax_subscription() {
 		wp_send_json_error( array( 'message' => __( 'An error occurred while subscribing. Please try again.', 'create-a-newsletter-with-the-block-editor' ) ) );
 	}
 
-	canwbe_generate_unsubscribe_token( $user_id );
 	update_user_meta( $user_id, 'canwbe_privacy_accepted', current_time( 'mysql' ) );
-	canwbe_log( 'New subscription via form block', array(
-		'user_id'          => $user_id,
-		'email'            => $email,
-		'name'             => $name,
-		'privacy_accepted' => true,
+	canwbe_generate_confirmation_token( $user_id );
+	canwbe_send_confirmation_email( $user_id );
+
+	canwbe_log( 'New subscription pending confirmation', array(
+		'user_id' => $user_id,
+		'email'   => $email,
+		'name'    => $name,
 	) );
 
-	wp_send_json_success( array( 'message' => __( 'Thank you! You have been subscribed to our newsletter.', 'create-a-newsletter-with-the-block-editor' ) ) );
+	wp_send_json_success( array( 'message' => $confirmation_message ) );
 }
 add_action( 'wp_ajax_canwbe_ajax_subscribe', 'canwbe_handle_ajax_subscription' );
 add_action( 'wp_ajax_nopriv_canwbe_ajax_subscribe', 'canwbe_handle_ajax_subscription' );

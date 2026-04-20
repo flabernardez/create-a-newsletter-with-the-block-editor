@@ -151,3 +151,52 @@ function canwbe_handle_email_login() {
     }
 }
 add_action('template_redirect', 'canwbe_handle_email_login');
+
+/**
+ * Handle email confirmation for double opt-in
+ */
+function canwbe_handle_email_confirmation() {
+	if ( ! isset( $_GET['canwbe_confirm'], $_GET['user_id'], $_GET['token'] ) ) {
+		return;
+	}
+
+	$user_id = intval( $_GET['user_id'] );
+	$token   = sanitize_text_field( $_GET['token'] );
+
+	$result = canwbe_confirm_subscriber( $user_id, $token );
+
+	if ( is_wp_error( $result ) ) {
+		$error_code = $result->get_error_code();
+
+		if ( 'expired_token' === $error_code ) {
+			wp_die(
+				'<h1>' . esc_html__( 'Link Expired', 'create-a-newsletter-with-the-block-editor' ) . '</h1>' .
+				'<p>' . esc_html( $result->get_error_message() ) . '</p>',
+				esc_html__( 'Confirmation Failed', 'create-a-newsletter-with-the-block-editor' ),
+				array( 'response' => 410 )
+			);
+		}
+
+		wp_die(
+			'<h1>' . esc_html__( 'Confirmation Failed', 'create-a-newsletter-with-the-block-editor' ) . '</h1>' .
+			'<p>' . esc_html( $result->get_error_message() ) . '</p>',
+			esc_html__( 'Confirmation Failed', 'create-a-newsletter-with-the-block-editor' ),
+			array( 'response' => 400 )
+		);
+	}
+
+	$site_name = get_bloginfo( 'name' );
+
+	wp_die(
+		'<h1>' . esc_html__( 'Subscription Confirmed!', 'create-a-newsletter-with-the-block-editor' ) . '</h1>' .
+		'<p>' . sprintf(
+			/* translators: %s: site name */
+			esc_html__( 'Thank you! Your subscription to %s has been confirmed. You will now receive our newsletters.', 'create-a-newsletter-with-the-block-editor' ),
+			'<strong>' . esc_html( $site_name ) . '</strong>'
+		) . '</p>' .
+		'<p><a href="' . esc_url( home_url( '/' ) ) . '">' . esc_html__( 'Go to homepage', 'create-a-newsletter-with-the-block-editor' ) . '</a></p>',
+		esc_html__( 'Subscription Confirmed', 'create-a-newsletter-with-the-block-editor' ),
+		array( 'response' => 200 )
+	);
+}
+add_action( 'template_redirect', 'canwbe_handle_email_confirmation' );

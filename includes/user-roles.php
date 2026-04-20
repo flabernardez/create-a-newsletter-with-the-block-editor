@@ -253,8 +253,21 @@ function canwbe_get_users_by_roles($roles = array()) {
     }
 
     return get_users(array(
-        'role__in' => $roles,
-        'fields' => array('ID', 'user_email', 'display_name'),
+        'role__in'   => $roles,
+        'fields'     => array('ID', 'user_email', 'display_name'),
+        'meta_query' => array(
+            'relation' => 'OR',
+            // Confirmed via double opt-in.
+            array(
+                'key'   => 'canwbe_email_confirmed',
+                'value' => '1',
+            ),
+            // Legacy subscribers (before double opt-in was added) have no meta.
+            array(
+                'key'     => 'canwbe_email_confirmed',
+                'compare' => 'NOT EXISTS',
+            ),
+        ),
     ));
 }
 
