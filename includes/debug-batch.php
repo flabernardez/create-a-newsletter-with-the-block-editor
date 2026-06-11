@@ -60,7 +60,12 @@ function canwbe_debug_batch_page() {
 
     // Check WP Cron
     if (defined('DISABLE_WP_CRON') && DISABLE_WP_CRON) {
-        echo '<div class="error">❌ ' . esc_html__('WP Cron is DISABLED', 'create-a-newsletter-with-the-block-editor') . '</div>';
+        $last_external = get_option('canwbe_last_external_cron', 0);
+        if ($last_external > 0 && (time() - $last_external) < 600) {
+            echo '<div class="success">✅ ' . esc_html__('WP Cron disabled (external cron active)', 'create-a-newsletter-with-the-block-editor') . '</div>';
+        } else {
+            echo '<div class="warning">⚠️ ' . esc_html__('WP Cron disabled. External cron not detected recently. Check Newsletter > Email Settings for cron configuration.', 'create-a-newsletter-with-the-block-editor') . '</div>';
+        }
     } else {
         echo '<div class="success">✅ ' . esc_html__('WP Cron is enabled', 'create-a-newsletter-with-the-block-editor') . '</div>';
     }
@@ -124,7 +129,7 @@ function canwbe_debug_batch_page() {
                 echo '<td>' . esc_html($status) . '<br><small>' . $sent . '/' . $total . ' (' . $failed . ' failed)</small></td>';
                 echo '<td>';
                 echo '<a href="?page=canwbe-debug-batch&action=inspect&batch=' . urlencode($batch_id) . '" class="button">' . esc_html__('Inspect', 'create-a-newsletter-with-the-block-editor') . '</a> ';
-                echo '<a href="?page=canwbe-debug-batch&action=delete&batch=' . urlencode($batch_id) . '" class="button" onclick="return confirm(\'' . esc_js__('Delete batch?', 'create-a-newsletter-with-the-block-editor') . '\')">' . esc_html__('Delete', 'create-a-newsletter-with-the-block-editor') . '</a>';
+                echo '<a href="?page=canwbe-debug-batch&action=delete&batch=' . urlencode($batch_id) . '" class="button" onclick="return confirm(\'' . esc_js(__('Delete batch?', 'create-a-newsletter-with-the-block-editor')) . '\')">' . esc_html__('Delete', 'create-a-newsletter-with-the-block-editor') . '</a>';
                 echo '</td>';
             } else {
                 echo '<td><span style="color:red;">' . esc_html__('Invalid data', 'create-a-newsletter-with-the-block-editor') . '</span></td>';

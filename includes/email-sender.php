@@ -27,31 +27,24 @@ add_action('transition_post_status', 'canwbe_send_newsletter_to_subscribers', 10
  * Process newsletter sending
  */
 function canwbe_process_newsletter_sending($post) {
-    // Get recipient roles from meta field. If empty, do not send.
+    // Get recipient roles from meta field. Fallback to newsletter_subscriber if empty.
     $recipient_roles = get_post_meta( $post->ID, 'canwbe_recipient_roles', true );
     if ( empty( $recipient_roles ) ) {
-        canwbe_log( 'Newsletter published without recipient roles — skipping send', array(
-            'post_id' => $post->ID,
-        ) );
-        return;
+        $recipient_roles = array('newsletter_subscriber');
+        error_log('CANWBE SEND: recipient_roles empty for post ' . $post->ID . ', using fallback: newsletter_subscriber');
+    } else {
+        error_log('CANWBE SEND: recipient_roles for post ' . $post->ID . ': ' . print_r($recipient_roles, true));
     }
 
     // Get subscribers
     $subscribers = canwbe_get_users_by_roles($recipient_roles);
 
     if (empty($subscribers)) {
-        canwbe_log('No subscribers found', array(
-            'post_id' => $post->ID,
-            'roles' => $recipient_roles
-        ));
+        error_log('CANWBE SEND: No subscribers found for post ' . $post->ID . ' with roles: ' . print_r($recipient_roles, true));
         return;
     }
 
-    canwbe_log('Found subscribers', array(
-        'post_id' => $post->ID,
-        'subscriber_count' => count($subscribers),
-        'roles' => $recipient_roles
-    ));
+    error_log('CANWBE SEND: Found ' . count($subscribers) . ' subscribers for post ' . $post->ID);
 
     // Prepare email content
     $email_data = canwbe_prepare_email_content($post);
@@ -70,11 +63,7 @@ function canwbe_process_newsletter_sending($post) {
         // Store batch ID for tracking
         update_post_meta($post->ID, '_newsletter_batch_id', $batch_id);
 
-        canwbe_log('Newsletter queued for batch sending', array(
-            'post_id' => $post->ID,
-            'batch_id' => $batch_id,
-            'recipient_count' => count($subscribers)
-        ));
+        error_log('CANWBE SEND: Newsletter queued - post_id=' . $post->ID . ', batch_id=' . $batch_id . ', recipients=' . count($subscribers));
 
         // Show admin notice
         canwbe_add_batch_admin_notice($post, $batch_id);

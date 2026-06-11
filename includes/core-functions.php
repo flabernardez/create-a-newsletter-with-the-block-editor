@@ -206,14 +206,12 @@ function canwbe_confirm_subscriber( $user_id, $token ) {
 }
 
 /**
- * Log plugin events
+ * Log plugin events (always logs, not dependent on WP_DEBUG)
  */
 function canwbe_log($message, $data = array()) {
-    if (defined('WP_DEBUG') && WP_DEBUG) {
-        $log_message = 'CANWBE: ' . $message;
-        if (!empty($data)) {
-            $log_message .= ' - Data: ' . print_r($data, true);
-        }
-        error_log($log_message);
+    $log_message = 'CANWBE: ' . $message;
+    if (!empty($data)) {
+        $log_message .= ' - Data: ' . print_r($data, true);
     }
+    error_log($log_message);
 }

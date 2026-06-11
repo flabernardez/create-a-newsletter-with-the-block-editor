@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Create a Newsletter with the Block Editor
  * Description: Creates a newsletter in Substack style using the content editor.
-* Version:     1.7.1
+* Version:     1.8.1
  * Author: Flavia Bernárdez Rodríguez
  * Author URI: https://flabernardez.com
  * License: GPL v3 or later
@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
 }
 
 // Define plugin constants
-define('CANWBE_VERSION', '1.5.0');
+define('CANWBE_VERSION', '1.8.1');
 define('CANWBE_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('CANWBE_PLUGIN_PATH', plugin_dir_path(__FILE__));
 
@@ -29,10 +29,10 @@ require_once CANWBE_PLUGIN_PATH . 'includes/email-sender.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/pages-manager.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/subscriber-management.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/email-settings.php';
-require_once CANWBE_PLUGIN_PATH . 'includes/analytics/class-analytics-manager.php';
 
 // Include advanced features (optional but recommended)
 $advanced_files = array(
+    'includes/cron-endpoint.php',
     'includes/batch-email-sender.php',
     'includes/batch-email-config.php',
     'includes/debug-batch.php',
@@ -56,6 +56,11 @@ function canwbe_activate_plugin() {
     // Create necessary pages
     canwbe_create_pages();
 
+    // Generate cron token for external cron endpoint
+    if (function_exists('canwbe_generate_cron_token')) {
+        canwbe_generate_cron_token();
+    }
+
     // Flush rewrite rules
     flush_rewrite_rules();
 }
@@ -68,6 +73,11 @@ function canwbe_deactivate_plugin() {
     wp_clear_scheduled_hook('canwbe_process_email_batch');
     wp_clear_scheduled_hook('canwbe_retry_failed_emails');
     wp_clear_scheduled_hook('canwbe_cleanup_old_batches');
+
+    // Clean up analytics cron events (legacy)
+    wp_clear_scheduled_hook('canwbe_analytics_cleanup');
+    wp_clear_scheduled_hook('canwbe_cleanup_analytics_data');
+    wp_clear_scheduled_hook('canwbe_cleanup_smtp_mappings');
 
     // Flush rewrite rules
     flush_rewrite_rules();

@@ -36,6 +36,9 @@ class CANWBE_Batch_Email_Sender {
         // Admin page hooks
         add_action('admin_menu', array(__CLASS__, 'add_admin_menu'));
 
+        // Stalled batch recovery on admin loads (throttled)
+        add_action('admin_init', array(__CLASS__, 'maybe_recover_stalled_batches'));
+
         // AJAX hooks for admin interface - UPDATED
         add_action('wp_ajax_canwbe_cancel_batch', array(__CLASS__, 'ajax_cancel_batch'));
         add_action('wp_ajax_canwbe_cancel_and_restart_batch', array(__CLASS__, 'ajax_cancel_and_restart_batch')); // NEW
@@ -65,7 +68,8 @@ class CANWBE_Batch_Email_Sender {
             'current_batch' => 0,
             'email_queue' => array(),
             'last_sent_email' => null,
-            'last_sent_user_id' => null
+            'last_sent_user_id' => null,
+            'last_recovery' => null
         );
 
         return wp_parse_args($batch_data, $defaults);
@@ -501,6 +505,136 @@ class CANWBE_Batch_Email_Sender {
 
 
     /**
+     * Run stalled batch recovery on admin loads, throttled to once every 5 minutes
+     */
+    public static function maybe_recover_stalled_batches() {
+        $last_check = get_transient('canwbe_last_stall_check');
+        if ($last_check) {
+            return;
+        }
+
+        set_transient('canwbe_last_stall_check', time(), 5 * MINUTE_IN_SECONDS);
+
+        self::recover_stalled_batches();
+    }
+
+    /**
+     * Detect and recover stalled batches
+     *
+     * A batch is considered stalled if:
+     * - Status is 'processing' or 'queued'
+     * - No progress in the last 10 minutes
+     * - No scheduled WP-Cron event exists for it (or event is overdue)
+     *
+     * @return array Recovery results with 'recovered' and 'pending' counts
+     */
+    public static function recover_stalled_batches() {
+        global $wpdb;
+
+        $stall_threshold = 10 * MINUTE_IN_SECONDS;
+        $results = array('recovered' => 0, 'pending' => 0);
+
+        $batch_options = $wpdb->get_results(
+            "SELECT option_name, option_value
+            FROM {$wpdb->options}
+            WHERE option_name LIKE 'canwbe_batch_%'
+            AND option_name NOT LIKE 'canwbe_batch_logs'
+            ORDER BY option_id DESC
+            LIMIT 50"
+        );
+
+        foreach ($batch_options as $option) {
+            $batch_data = maybe_unserialize($option->option_value);
+
+            if (!is_array($batch_data)) {
+                continue;
+            }
+
+            $batch_data = self::initialize_batch_data($batch_data);
+            $status = $batch_data['status'];
+
+            if (!in_array($status, array('processing', 'queued'), true)) {
+                continue;
+            }
+
+            $results['pending']++;
+
+            $batch_id = str_replace('canwbe_batch_', '', $option->option_name);
+
+            // Check if there are pending emails left
+            $pending_emails = array_filter($batch_data['email_queue'], function ($email) {
+                return isset($email['status'])
+                    && in_array($email['status'], array('pending', 'retry'), true);
+            });
+
+            if (empty($pending_emails)) {
+                self::complete_batch($batch_id, $batch_data);
+                $results['recovered']++;
+                continue;
+            }
+
+            // Determine last activity time
+            $last_activity = self::get_batch_last_activity($batch_data);
+            $time_since_activity = time() - $last_activity;
+
+            if ($time_since_activity < $stall_threshold) {
+                continue;
+            }
+
+            // Clear any existing scheduled event and re-schedule
+            wp_clear_scheduled_hook('canwbe_process_email_batch', array($batch_id));
+
+            wp_schedule_single_event(
+                time() + 5,
+                'canwbe_process_email_batch',
+                array($batch_id)
+            );
+
+            $batch_data['last_recovery'] = current_time('mysql');
+            update_option('canwbe_batch_' . $batch_id, $batch_data);
+
+            self::log_batch_event($batch_id, 'Stalled batch recovered', array(
+                'time_since_activity' => $time_since_activity,
+                'pending_emails'      => count($pending_emails),
+            ));
+
+            $results['recovered']++;
+        }
+
+        return $results;
+    }
+
+    /**
+     * Get the most recent activity timestamp for a batch
+     *
+     * @param array $batch_data
+     * @return int Unix timestamp
+     */
+    private static function get_batch_last_activity($batch_data) {
+        $timestamps = array();
+
+        if (!empty($batch_data['created_at'])) {
+            $timestamps[] = strtotime($batch_data['created_at']);
+        }
+        if (!empty($batch_data['started_at'])) {
+            $timestamps[] = strtotime($batch_data['started_at']);
+        }
+        if (!empty($batch_data['last_recovery'])) {
+            $timestamps[] = strtotime($batch_data['last_recovery']);
+        }
+
+        if (!empty($batch_data['email_queue']) && is_array($batch_data['email_queue'])) {
+            foreach ($batch_data['email_queue'] as $email) {
+                if (!empty($email['last_attempt'])) {
+                    $timestamps[] = strtotime($email['last_attempt']);
+                }
+            }
+        }
+
+        return !empty($timestamps) ? max($timestamps) : 0;
+    }
+
+    /**
      * Get all active batches
      */
     public static function get_active_batches() {
@@ -708,21 +842,21 @@ Batch ID: %s', 'create-a-newsletter-with-the-block-editor'),
      * Get batch size setting
      */
     public static function get_batch_size() {
-        return apply_filters('canwbe_batch_size', self::BATCH_SIZE);
+        return (int) apply_filters('canwbe_batch_size', get_option('canwbe_batch_size', self::BATCH_SIZE));
     }
 
     /**
      * Get batch delay setting
      */
     public static function get_batch_delay() {
-        return apply_filters('canwbe_batch_delay', self::BATCH_DELAY);
+        return (int) apply_filters('canwbe_batch_delay', get_option('canwbe_batch_delay', self::BATCH_DELAY));
     }
 
     /**
      * Get max retries setting
      */
     public static function get_max_retries() {
-        return apply_filters('canwbe_max_retries', self::MAX_RETRIES);
+        return (int) apply_filters('canwbe_max_retries', get_option('canwbe_max_retries', self::MAX_RETRIES));
     }
 
     /**

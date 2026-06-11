@@ -20,6 +20,34 @@ class CANWBE_Batch_Config {
     public static function init() {
         add_action('admin_menu', array(__CLASS__, 'add_config_menu'));
         add_action('admin_init', array(__CLASS__, 'register_settings'));
+
+        // AJAX for cron token management
+        add_action('wp_ajax_canwbe_regenerate_cron_token', array(__CLASS__, 'ajax_regenerate_cron_token'));
+        add_action('wp_ajax_canwbe_generate_cron_token', array(__CLASS__, 'ajax_generate_cron_token'));
+    }
+
+    /**
+     * AJAX: Regenerate cron token
+     */
+    public static function ajax_regenerate_cron_token() {
+        check_ajax_referer('canwbe_email_settings', 'nonce');
+        if (!current_user_can('manage_options')) {
+            wp_die('Unauthorized');
+        }
+        $new_token = canwbe_regenerate_cron_token();
+        wp_send_json_success(array('token' => $new_token));
+    }
+
+    /**
+     * AJAX: Generate cron token (first time)
+     */
+    public static function ajax_generate_cron_token() {
+        check_ajax_referer('canwbe_email_settings', 'nonce');
+        if (!current_user_can('manage_options')) {
+            wp_die('Unauthorized');
+        }
+        canwbe_generate_cron_token();
+        wp_send_json_success(array('message' => 'Token generated'));
     }
 
     /**
@@ -316,10 +344,40 @@ class CANWBE_Batch_Config {
                             <th><?php esc_html_e('WP Cron Status', 'create-a-newsletter-with-the-block-editor'); ?></th>
                             <td>
                                 <?php if (defined('DISABLE_WP_CRON') && DISABLE_WP_CRON): ?>
-                                    <span style="color: #d63638;">❌ <?php esc_html_e('Disabled', 'create-a-newsletter-with-the-block-editor'); ?></span>
-                                    <br><em><?php esc_html_e('WP Cron is disabled. Batch emails may not be sent automatically.', 'create-a-newsletter-with-the-block-editor'); ?></em>
+                                    <span style="color: #00a32a;">&#10003; <?php esc_html_e('Disabled (correct for external cron)', 'create-a-newsletter-with-the-block-editor'); ?></span>
                                 <?php else: ?>
-                                    <span style="color: #00a32a;">✅ <?php esc_html_e('Active', 'create-a-newsletter-with-the-block-editor'); ?></span>
+                                    <span style="color: #dba617;">&#9888; <?php esc_html_e('Active (pseudo-cron, depends on site visits)', 'create-a-newsletter-with-the-block-editor'); ?></span>
+                                    <br><em><?php esc_html_e('Recommendation: Set DISABLE_WP_CRON to true in wp-config.php and use a real server cron job. See configuration below.', 'create-a-newsletter-with-the-block-editor'); ?></em>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+
+                        <tr>
+                            <th><?php esc_html_e('External Cron Status', 'create-a-newsletter-with-the-block-editor'); ?></th>
+                            <td>
+                                <?php
+                                $last_external = get_option('canwbe_last_external_cron', 0);
+                                if ($last_external > 0):
+                                    $time_ago = human_time_diff($last_external, time());
+                                    $is_recent = (time() - $last_external) < 600;
+                                ?>
+                                    <?php if ($is_recent): ?>
+                                        <span style="color: #00a32a;">&#10003;
+                                        <?php printf(
+                                            esc_html__('Last hit: %s ago', 'create-a-newsletter-with-the-block-editor'),
+                                            esc_html($time_ago)
+                                        ); ?>
+                                        </span>
+                                    <?php else: ?>
+                                        <span style="color: #dba617;">&#9888;
+                                        <?php printf(
+                                            esc_html__('Last hit: %s ago (may be stale)', 'create-a-newsletter-with-the-block-editor'),
+                                            esc_html($time_ago)
+                                        ); ?>
+                                        </span>
+                                    <?php endif; ?>
+                                <?php else: ?>
+                                    <span style="color: #d63638;">&#10007; <?php esc_html_e('Never triggered. Configure the cron job below.', 'create-a-newsletter-with-the-block-editor'); ?></span>
                                 <?php endif; ?>
                             </td>
                         </tr>
@@ -328,9 +386,9 @@ class CANWBE_Batch_Config {
                             <th><?php esc_html_e('WP Mail SMTP', 'create-a-newsletter-with-the-block-editor'); ?></th>
                             <td>
                                 <?php if (function_exists('wp_mail_smtp')): ?>
-                                    <span style="color: #00a32a;">✅ <?php esc_html_e('Installed', 'create-a-newsletter-with-the-block-editor'); ?></span>
+                                    <span style="color: #00a32a;">&#10003; <?php esc_html_e('Installed', 'create-a-newsletter-with-the-block-editor'); ?></span>
                                 <?php else: ?>
-                                    <span style="color: #dba617;">⚠️ <?php esc_html_e('Not installed', 'create-a-newsletter-with-the-block-editor'); ?></span>
+                                    <span style="color: #dba617;">&#9888; <?php esc_html_e('Not installed', 'create-a-newsletter-with-the-block-editor'); ?></span>
                                 <?php endif; ?>
                             </td>
                         </tr>
@@ -345,7 +403,7 @@ class CANWBE_Batch_Config {
 
                                 if ($subscriber_count > 0) {
                                     printf(
-                                        __('Approximately %s for %d subscribers (%d batches)', 'create-a-newsletter-with-the-block-editor'),
+                                        esc_html__('Approximately %s for %d subscribers (%d batches)', 'create-a-newsletter-with-the-block-editor'),
                                         human_time_diff(0, $total_time),
                                         $subscriber_count,
                                         $batches
@@ -360,6 +418,70 @@ class CANWBE_Batch_Config {
                 </div>
 
                 <?php submit_button(__('Save Settings', 'create-a-newsletter-with-the-block-editor')); ?>
+
+                <!-- Server Cron Configuration -->
+                <?php $cron_token = get_option('canwbe_cron_token', ''); ?>
+
+                <div class="card" style="border-left-color: #00a32a;">
+                    <h2><?php esc_html_e('Server Cron Configuration', 'create-a-newsletter-with-the-block-editor'); ?></h2>
+                    <p><?php esc_html_e('For reliable email delivery, configure a real server cron job instead of relying on WP pseudo-cron. This ensures newsletters are sent even if your site has low traffic.', 'create-a-newsletter-with-the-block-editor'); ?></p>
+
+                    <?php if (!empty($cron_token)): ?>
+                        <h3><?php esc_html_e('Step 1: Add to wp-config.php', 'create-a-newsletter-with-the-block-editor'); ?></h3>
+                        <p><?php esc_html_e('Add this line to your wp-config.php, before the line that says "That\'s all, stop editing!":', 'create-a-newsletter-with-the-block-editor'); ?></p>
+                        <div class="canwbe-code-block">
+                            <code id="canwbe-wpconfig-code">define('DISABLE_WP_CRON', true);</code>
+                            <button type="button" class="button button-small canwbe-copy-btn" data-target="canwbe-wpconfig-code">
+                                <?php esc_html_e('Copy', 'create-a-newsletter-with-the-block-editor'); ?>
+                            </button>
+                        </div>
+
+                        <h3><?php esc_html_e('Step 2: Add cPanel Cron Job (every 5 minutes)', 'create-a-newsletter-with-the-block-editor'); ?></h3>
+                        <p><?php esc_html_e('In cPanel, go to Cron Jobs and add this command to run every 5 minutes:', 'create-a-newsletter-with-the-block-editor'); ?></p>
+
+                        <?php
+                        $cron_url = home_url('/?canwbe_cron=1&token=' . $cron_token);
+                        $wp_cron_url = site_url('/wp-cron.php');
+                        ?>
+
+                        <h4><?php esc_html_e('Option A: Newsletter cron endpoint (recommended)', 'create-a-newsletter-with-the-block-editor'); ?></h4>
+                        <p><em><?php esc_html_e('Processes newsletters AND all WP scheduled tasks. Also recovers stalled batches automatically.', 'create-a-newsletter-with-the-block-editor'); ?></em></p>
+                        <div class="canwbe-code-block">
+                            <code id="canwbe-cron-cmd-a">/usr/bin/curl -s "<?php echo esc_url($cron_url); ?>" > /dev/null 2>&1</code>
+                            <button type="button" class="button button-small canwbe-copy-btn" data-target="canwbe-cron-cmd-a">
+                                <?php esc_html_e('Copy', 'create-a-newsletter-with-the-block-editor'); ?>
+                            </button>
+                        </div>
+
+                        <h4><?php esc_html_e('Option B: Standard wp-cron.php (alternative)', 'create-a-newsletter-with-the-block-editor'); ?></h4>
+                        <p><em><?php esc_html_e('Standard WordPress cron trigger. Use this if Option A is not available.', 'create-a-newsletter-with-the-block-editor'); ?></em></p>
+                        <div class="canwbe-code-block">
+                            <code id="canwbe-cron-cmd-b">/usr/bin/curl -s "<?php echo esc_url($wp_cron_url); ?>" > /dev/null 2>&1</code>
+                            <button type="button" class="button button-small canwbe-copy-btn" data-target="canwbe-cron-cmd-b">
+                                <?php esc_html_e('Copy', 'create-a-newsletter-with-the-block-editor'); ?>
+                            </button>
+                        </div>
+
+                        <h3><?php esc_html_e('Security', 'create-a-newsletter-with-the-block-editor'); ?></h3>
+                        <p>
+                            <?php esc_html_e('The cron URL includes a secure token. You can regenerate it if needed (you will need to update your cPanel cron job):', 'create-a-newsletter-with-the-block-editor'); ?>
+                        </p>
+                        <p>
+                            <button type="button" class="button button-small" id="canwbe-regenerate-token">
+                                <?php esc_html_e('Regenerate Token', 'create-a-newsletter-with-the-block-editor'); ?>
+                            </button>
+                        </p>
+                    <?php else: ?>
+                        <p style="color: #d63638;">
+                            <?php esc_html_e('Cron token not generated yet. Click below to generate it:', 'create-a-newsletter-with-the-block-editor'); ?>
+                        </p>
+                        <p>
+                            <button type="button" class="button" id="canwbe-generate-token">
+                                <?php esc_html_e('Generate Token Now', 'create-a-newsletter-with-the-block-editor'); ?>
+                            </button>
+                        </p>
+                    <?php endif; ?>
+                </div>
             </form>
 
             <!-- Debug Tools Info Card -->
@@ -413,7 +535,87 @@ class CANWBE_Batch_Config {
             .debug-button:focus {
                 box-shadow: 0 0 0 1px #fff, 0 0 0 3px #dba617 !important;
             }
+
+            .canwbe-code-block {
+                display: flex;
+                align-items: center;
+                gap: 8px;
+                background: #f5f5f5;
+                padding: 8px 12px;
+                border-radius: 4px;
+                margin: 8px 0 16px;
+                overflow-x: auto;
+            }
+            .canwbe-code-block code {
+                flex: 1;
+                font-size: 12px;
+                word-break: break-all;
+            }
+            .canwbe-copy-btn.copied {
+                background: #00a32a !important;
+                border-color: #00a32a !important;
+                color: white !important;
+            }
         </style>
+
+        <script>
+        jQuery(document).ready(function($) {
+            // Copy to clipboard
+            $('.canwbe-copy-btn').on('click', function() {
+                var btn = $(this);
+                var targetId = btn.data('target');
+                var text = document.getElementById(targetId).textContent;
+
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(text).then(function() {
+                        btn.addClass('copied').text('<?php echo esc_js(__('Copied!', 'create-a-newsletter-with-the-block-editor')); ?>');
+                        setTimeout(function() {
+                            btn.removeClass('copied').text('<?php echo esc_js(__('Copy', 'create-a-newsletter-with-the-block-editor')); ?>');
+                        }, 2000);
+                    });
+                } else {
+                    // Fallback for older browsers
+                    var textarea = document.createElement('textarea');
+                    textarea.value = text;
+                    document.body.appendChild(textarea);
+                    textarea.select();
+                    document.execCommand('copy');
+                    document.body.removeChild(textarea);
+                    btn.addClass('copied').text('<?php echo esc_js(__('Copied!', 'create-a-newsletter-with-the-block-editor')); ?>');
+                    setTimeout(function() {
+                        btn.removeClass('copied').text('<?php echo esc_js(__('Copy', 'create-a-newsletter-with-the-block-editor')); ?>');
+                    }, 2000);
+                }
+            });
+
+            // Regenerate token
+            $('#canwbe-regenerate-token').on('click', function() {
+                if (!confirm('<?php echo esc_js(__('This will invalidate the current cron URL. You will need to update your cPanel cron job. Continue?', 'create-a-newsletter-with-the-block-editor')); ?>')) {
+                    return;
+                }
+                $.post(ajaxurl, {
+                    action: 'canwbe_regenerate_cron_token',
+                    nonce: '<?php echo wp_create_nonce('canwbe_email_settings'); ?>'
+                }, function(response) {
+                    if (response.success) {
+                        location.reload();
+                    }
+                });
+            });
+
+            // Generate token (first time)
+            $('#canwbe-generate-token').on('click', function() {
+                $.post(ajaxurl, {
+                    action: 'canwbe_generate_cron_token',
+                    nonce: '<?php echo wp_create_nonce('canwbe_email_settings'); ?>'
+                }, function(response) {
+                    if (response.success) {
+                        location.reload();
+                    }
+                });
+            });
+        });
+        </script>
         <?php
     }
 }
