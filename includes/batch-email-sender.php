@@ -86,7 +86,10 @@ class CANWBE_Batch_Email_Sender {
         foreach ($subscribers as $subscriber) {
             $token = canwbe_generate_unsubscribe_token($subscriber->ID);
             $login_url = esc_url(home_url('/?canwbe_login=1&user_id=' . $subscriber->ID . '&token=' . $token));
-            $final_message = $message . '<br><br><a href="' . $login_url . '">' . esc_html($unsubscribe_message) . '</a>';
+            $final_message = canwbe_append_email_footer_content(
+                $message,
+                '<p><a href="' . $login_url . '">' . esc_html($unsubscribe_message) . '</a></p>'
+            );
 
             $email_queue[] = array(
                 'to' => sanitize_email($subscriber->user_email),
@@ -383,6 +386,8 @@ class CANWBE_Batch_Email_Sender {
             return false;
         }
 
+        $email_data = canwbe_prepare_email_content($post);
+
         // Filter to get only emails that were NOT sent successfully
         $remaining_emails = array();
         $sent_user_ids = array();
@@ -393,12 +398,20 @@ class CANWBE_Batch_Email_Sender {
                 $sent_user_ids[] = $email['user_id'];
             } else {
                 // This email was not sent successfully, include it in restart
+                // with freshly rendered content from the updated newsletter post.
+                $token = canwbe_generate_unsubscribe_token($email['user_id']);
+                $login_url = esc_url(home_url('/?canwbe_login=1&user_id=' . $email['user_id'] . '&token=' . $token));
+                $final_message = canwbe_append_email_footer_content(
+                    $email_data['message'],
+                    '<p><a href="' . $login_url . '">' . esc_html($email_data['unsubscribe_message']) . '</a></p>'
+                );
+
                 $remaining_emails[] = array(
                     'to' => sanitize_email($email['to']),
                     'user_id' => $email['user_id'],
-                    'subject' => $email['subject'],
-                    'message' => $email['message'],
-                    'headers' => $email['headers'],
+                    'subject' => $email_data['subject'],
+                    'message' => $final_message,
+                    'headers' => $email_data['headers'],
                     'status' => 'pending',
                     'attempts' => 0,
                     'last_attempt' => null,
@@ -445,7 +458,8 @@ class CANWBE_Batch_Email_Sender {
             'remaining_emails' => count($remaining_emails),
             'emails_already_sent' => count($sent_user_ids),
             'last_sent_email' => $last_sent_email,
-            'total_original_emails' => count($batch_data['email_queue'])
+            'total_original_emails' => count($batch_data['email_queue']),
+            'content_source' => 'updated_newsletter_post'
         ));
 
         return $new_batch_id;
