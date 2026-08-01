@@ -639,6 +639,7 @@ function canwbe_handle_ajax_subscription() {
 	$user_data = array(
 		'user_login'   => $email,
 		'user_email'   => $email,
+		'user_pass'    => wp_generate_password( 32, true, true ),
 		'display_name' => ! empty( $name ) ? $name : $email,
 		'role'         => 'subscriber',
 	);

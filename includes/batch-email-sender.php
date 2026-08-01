@@ -94,8 +94,9 @@ class CANWBE_Batch_Email_Sender {
     /**
      * UPDATED: Queue newsletter for batch sending (with safe initialization)
      */
-    public static function queue_newsletter($post_id, $subscribers, $subject, $message, $headers, $unsubscribe_message, $from_name = '') {
-        $batch_id = 'newsletter_' . $post_id . '_' . time();
+    public static function queue_newsletter($post_id, $subscribers, $subject, $message, $headers, $unsubscribe_message, $from_name = '', $metadata = array()) {
+        $batch_id_prefix = !empty($metadata['batch_id_prefix']) ? sanitize_key($metadata['batch_id_prefix']) : 'newsletter';
+        $batch_id = $batch_id_prefix . '_' . $post_id . '_' . time();
 
         // Sending happens later from cron, so the sender name travels with the batch.
         if (empty($from_name)) {
@@ -124,6 +125,10 @@ class CANWBE_Batch_Email_Sender {
                 'last_attempt' => null,
                 'error_message' => null
             );
+
+            if (!empty($metadata['catchup_newsletter_id'])) {
+                $email_queue[count($email_queue) - 1]['catchup_newsletter_id'] = (int) $metadata['catchup_newsletter_id'];
+            }
         }
 
         // Store batch data with safe initialization - FIXED
@@ -131,7 +136,9 @@ class CANWBE_Batch_Email_Sender {
             'post_id' => $post_id,
             'batch_id' => $batch_id,
             'total_emails' => count($email_queue),
-            'email_queue' => $email_queue
+            'email_queue' => $email_queue,
+            'delivery_type' => !empty($metadata['delivery_type']) ? sanitize_key($metadata['delivery_type']) : 'newsletter',
+            'subscriber_email' => !empty($metadata['subscriber_email']) ? sanitize_email($metadata['subscriber_email']) : ''
         ));
 
         update_option('canwbe_batch_' . $batch_id, $batch_data);
@@ -148,7 +155,44 @@ class CANWBE_Batch_Email_Sender {
             'post_id' => $post_id
         ));
 
+        // Small sends should not wait for the next WP-Cron or external cron hit.
+        // They still use the same batch pipeline, so their delivery status remains
+        // visible in Email Batches.
+        if (count($email_queue) <= self::get_batch_size()) {
+            self::process_email_batch($batch_id);
+            wp_clear_scheduled_hook('canwbe_process_email_batch', array($batch_id));
+        }
+
         return $batch_id;
+    }
+
+    /**
+     * Queue the latest newsletter for a newly confirmed subscriber.
+     *
+     * @since 1.10.5
+     *
+     * @param WP_Post $post       Newsletter post.
+     * @param WP_User $subscriber Confirmed subscriber.
+     * @return string Batch ID.
+     */
+    public static function queue_catchup_newsletter($post, $subscriber) {
+        $email_data = canwbe_prepare_email_content($post);
+
+        return self::queue_newsletter(
+            $post->ID,
+            array($subscriber),
+            $email_data['subject'],
+            $email_data['message'],
+            $email_data['headers'],
+            $email_data['unsubscribe_message'],
+            $email_data['from_name'],
+            array(
+                'delivery_type' => 'subscriber_catchup',
+                'batch_id_prefix' => 'catchup',
+                'subscriber_email' => $subscriber->user_email,
+                'catchup_newsletter_id' => $post->ID
+            )
+        );
     }
 
     /**
@@ -220,6 +264,13 @@ class CANWBE_Batch_Email_Sender {
                     if ($success) {
                         $queue_email['status'] = 'sent';
                         $batch_data['sent_emails']++;
+
+                        if (!empty($queue_email['catchup_newsletter_id'])) {
+                            update_user_meta($queue_email['user_id'], CANWBE_CATCHUP_META, (int) $queue_email['catchup_newsletter_id']);
+                            if (function_exists('canwbe_track_newsletter_sent')) {
+                                canwbe_track_newsletter_sent($queue_email['user_id'], (int) $queue_email['catchup_newsletter_id']);
+                            }
+                        }
 
                         // Track last sent email for restart functionality
                         $batch_data['last_sent_email'] = $email_data['to'];
@@ -455,6 +506,7 @@ class CANWBE_Batch_Email_Sender {
             // Cron runs outside the publish request, so the sender name is
             // re-applied here from the queued data.
             $has_from_name = !empty($email_data['from_name']);
+            add_filter('wp_mail_from', 'canwbe_set_mail_from');
             if ($has_from_name) {
                 canwbe_current_from_name($email_data['from_name']);
                 add_filter('wp_mail_from_name', 'canwbe_filter_mail_from_name');
@@ -471,6 +523,7 @@ class CANWBE_Batch_Email_Sender {
                 remove_filter('wp_mail_from_name', 'canwbe_filter_mail_from_name');
                 canwbe_current_from_name('');
             }
+            remove_filter('wp_mail_from', 'canwbe_set_mail_from');
 
             // Check if WP Mail SMTP is active and get detailed results
             if (function_exists('wp_mail_smtp')) {
@@ -491,6 +544,7 @@ class CANWBE_Batch_Email_Sender {
 
         } catch (Exception $e) {
             remove_filter('wp_mail_from_name', 'canwbe_filter_mail_from_name');
+            remove_filter('wp_mail_from', 'canwbe_set_mail_from');
             canwbe_current_from_name('');
 
             error_log('CANWBE Email sending exception: ' . $e->getMessage());
@@ -714,6 +768,8 @@ class CANWBE_Batch_Email_Sender {
 
         return array(
             'batch_id' => $batch_id,
+            'delivery_type' => isset($batch_data['delivery_type']) ? sanitize_key($batch_data['delivery_type']) : 'newsletter',
+            'subscriber_email' => isset($batch_data['subscriber_email']) ? sanitize_email($batch_data['subscriber_email']) : '',
             'status' => $status,
             'total_emails' => $total_emails,
             'sent_emails' => $sent_emails,
@@ -1188,6 +1244,8 @@ Batch ID: %s', 'create-a-newsletter-with-the-block-editor'),
                         <thead>
                         <tr>
                             <th><?php esc_html_e('Batch ID', 'create-a-newsletter-with-the-block-editor'); ?></th>
+                            <th><?php esc_html_e('Type', 'create-a-newsletter-with-the-block-editor'); ?></th>
+                            <th><?php esc_html_e('Recipient', 'create-a-newsletter-with-the-block-editor'); ?></th>
                             <th><?php esc_html_e('Status', 'create-a-newsletter-with-the-block-editor'); ?></th>
                             <th><?php esc_html_e('Progress', 'create-a-newsletter-with-the-block-editor'); ?></th>
                             <th><?php esc_html_e('Emails', 'create-a-newsletter-with-the-block-editor'); ?></th>
@@ -1200,6 +1258,22 @@ Batch ID: %s', 'create-a-newsletter-with-the-block-editor'),
                         <?php foreach ($batches as $batch): ?>
                             <tr id="batch-<?php echo esc_attr($batch['batch_id']); ?>">
                                 <td><code><?php echo esc_html($batch['batch_id']); ?></code></td>
+                                <td>
+                                    <?php
+                                    if ('subscriber_catchup' === $batch['delivery_type']) {
+                                        esc_html_e('New subscriber catch-up', 'create-a-newsletter-with-the-block-editor');
+                                    } else {
+                                        esc_html_e('Newsletter', 'create-a-newsletter-with-the-block-editor');
+                                    }
+                                    ?>
+                                </td>
+                                <td>
+                                    <?php if ($batch['subscriber_email']): ?>
+                                        <small><?php echo esc_html($batch['subscriber_email']); ?></small>
+                                    <?php else: ?>
+                                        <span style="color: #666;">—</span>
+                                    <?php endif; ?>
+                                </td>
                                 <td>
                 <span class="status-<?php echo esc_attr($batch['status']); ?>">
                     <?php echo esc_html(ucfirst($batch['status'])); ?>

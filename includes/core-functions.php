@@ -156,12 +156,20 @@ function canwbe_send_confirmation_email( $user_id ) {
 
 	$headers = array( 'Content-Type: text/html; charset=UTF-8' );
 
+	add_filter( 'wp_mail_from', 'canwbe_set_mail_from' );
+	add_filter( 'wp_mail_from_name', 'canwbe_set_mail_from_name' );
+
 	canwbe_log( 'Sending confirmation email', array(
 		'user_id' => $user_id,
 		'email'   => $user->user_email,
 	) );
 
-	return wp_mail( $user->user_email, $subject, $message, $headers );
+	$sent = wp_mail( $user->user_email, $subject, $message, $headers );
+
+	remove_filter( 'wp_mail_from', 'canwbe_set_mail_from' );
+	remove_filter( 'wp_mail_from_name', 'canwbe_set_mail_from_name' );
+
+	return $sent;
 }
 
 /**
