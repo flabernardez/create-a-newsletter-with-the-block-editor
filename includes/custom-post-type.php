@@ -51,8 +51,10 @@ function canwbe_create_cpt_newsletter() {
             'editor',
             'excerpt',
             'author',
+            'thumbnail',
             'custom-fields',
-            'revisions'
+            'revisions',
+            'comments'
         ),
         // Completely empty - no template at all
     );
@@ -60,6 +62,61 @@ function canwbe_create_cpt_newsletter() {
     register_post_type('newsletter', $args);
 }
 add_action('init', 'canwbe_create_cpt_newsletter');
+
+/**
+ * Make sure featured images are available for newsletters.
+ *
+ * The Featured image panel also needs the theme to declare post-thumbnails.
+ * Block themes do it by default, but a classic theme may not, or may restrict
+ * the support to a list of post types.
+ *
+ * @since 1.11.0
+ */
+function canwbe_enable_newsletter_thumbnails() {
+    $support = get_theme_support('post-thumbnails');
+
+    // The theme already enabled it for every post type.
+    if (true === $support) {
+        return;
+    }
+
+    // The theme restricted it to a list of post types: extend that list.
+    if (is_array($support) && isset($support[0]) && is_array($support[0])) {
+        if (!in_array('newsletter', $support[0], true)) {
+            add_theme_support('post-thumbnails', array_merge($support[0], array('newsletter')));
+        }
+        return;
+    }
+
+    // The theme does not support featured images: enable them for newsletters only.
+    add_theme_support('post-thumbnails', array('newsletter'));
+}
+add_action('after_setup_theme', 'canwbe_enable_newsletter_thumbnails', 11);
+
+/**
+ * Open comments by default on new newsletters.
+ *
+ * Newsletters are meant to be discussed on their web version — the one linked
+ * from the "looks better on the web" line of every email — so they start with
+ * comments open regardless of the site-wide default, which keeps applying to
+ * posts and pages. Newsletters published before this support was added keep
+ * their stored (closed) status.
+ *
+ * @since 1.11.0
+ *
+ * @param string $status       Default comment status.
+ * @param string $post_type    Post type being created.
+ * @param string $comment_type Comment type ('comment', 'pingback' or 'trackback').
+ * @return string Comment status.
+ */
+function canwbe_default_newsletter_comment_status($status, $post_type, $comment_type) {
+    if ('newsletter' === $post_type && 'comment' === $comment_type) {
+        return 'open';
+    }
+
+    return $status;
+}
+add_filter('get_default_comment_status', 'canwbe_default_newsletter_comment_status', 10, 3);
 
 /**
  * Add custom post states for newsletters

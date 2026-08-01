@@ -63,6 +63,7 @@ class CANWBE_Batch_Config {
             'wp_mail_smtp_logging' => get_option('canwbe_wp_mail_smtp_logging', 'yes'),
             'web_view_enabled' => get_option('canwbe_web_view_enabled', 'yes'),
             'web_view_text' => get_option('canwbe_web_view_text', __('View on the web with graphics and images', 'create-a-newsletter-with-the-block-editor')),
+            'catchup_hours' => get_option('canwbe_catchup_hours', 24),
         );
     }
 
@@ -123,6 +124,13 @@ class CANWBE_Batch_Config {
             'default' => __('View on the web with graphics and images', 'create-a-newsletter-with-the-block-editor'),
             'sanitize_callback' => 'sanitize_text_field'
         ));
+
+        // New subscribers catch-up
+        register_setting('canwbe_email_settings', 'canwbe_catchup_hours', array(
+            'type' => 'integer',
+            'default' => 24,
+            'sanitize_callback' => array(__CLASS__, 'sanitize_catchup_hours')
+        ));
     }
 
     /**
@@ -149,6 +157,16 @@ class CANWBE_Batch_Config {
     }
 
     /**
+     * Hours a newsletter stays available to newly confirmed subscribers.
+     *
+     * @since 1.11.0
+     */
+    public static function sanitize_catchup_hours($value) {
+        $value = intval($value);
+        return ($value >= 0 && $value <= 168) ? $value : 24;
+    }
+
+    /**
      * Sanitize checkbox values
      */
     public static function sanitize_checkbox($value) {
@@ -171,6 +189,9 @@ class CANWBE_Batch_Config {
             // Web view settings
             update_option('canwbe_web_view_enabled', self::sanitize_checkbox($_POST['canwbe_web_view_enabled']));
             update_option('canwbe_web_view_text', sanitize_text_field($_POST['canwbe_web_view_text']));
+
+            // New subscribers catch-up
+            update_option('canwbe_catchup_hours', self::sanitize_catchup_hours($_POST['canwbe_catchup_hours']));
 
             echo '<div class="notice notice-success"><p>' . __('Settings saved successfully!', 'create-a-newsletter-with-the-block-editor') . '</p></div>';
         }
@@ -292,6 +313,34 @@ class CANWBE_Batch_Config {
                 </div>
 
                 <div class="card">
+                    <h2><?php esc_html_e('New Subscribers', 'create-a-newsletter-with-the-block-editor'); ?></h2>
+
+                    <table class="form-table">
+                        <tr>
+                            <th scope="row">
+                                <label for="canwbe_catchup_hours"><?php esc_html_e('Send the Latest Newsletter', 'create-a-newsletter-with-the-block-editor'); ?></label>
+                            </th>
+                            <td>
+                                <input type="number"
+                                       id="canwbe_catchup_hours"
+                                       name="canwbe_catchup_hours"
+                                       value="<?php echo esc_attr($config['catchup_hours']); ?>"
+                                       min="0"
+                                       max="168"
+                                       class="small-text" />
+                                <?php esc_html_e('hours', 'create-a-newsletter-with-the-block-editor'); ?>
+                                <p class="description">
+                                    <?php esc_html_e('When someone confirms their subscription within this many hours of the latest newsletter being published, that newsletter is sent to them right away — the recipient list is frozen when a newsletter is published, so they would miss it otherwise.', 'create-a-newsletter-with-the-block-editor'); ?>
+                                </p>
+                                <p class="description">
+                                    <?php esc_html_e('Set to 0 to disable. Maximum 168 hours (7 days).', 'create-a-newsletter-with-the-block-editor'); ?>
+                                </p>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+
+                <div class="card">
                     <h2><?php esc_html_e('Notifications & Logging', 'create-a-newsletter-with-the-block-editor'); ?></h2>
 
                     <table class="form-table">
@@ -399,15 +448,45 @@ class CANWBE_Batch_Config {
                                 <?php
                                 $subscriber_count = count(get_users(array('role' => 'newsletter_subscriber')));
                                 $batches = ceil($subscriber_count / $config['batch_size']);
-                                $total_time = ($batches - 1) * $config['batch_delay'];
+
+                                // The cron endpoint drains batches back to back, so the
+                                // delay between batches no longer costs anything. What
+                                // remains is the per-email pause that paces the SMTP
+                                // provider.
+                                $email_delay = class_exists('CANWBE_Batch_Email_Sender')
+                                    ? CANWBE_Batch_Email_Sender::get_email_delay()
+                                    : 1;
+                                $total_time = $subscriber_count * $email_delay;
+
+                                // A queue longer than one request has to wait for the
+                                // next cron hit to carry on.
+                                $budget = function_exists('canwbe_get_cron_budget') ? canwbe_get_cron_budget() : 120;
+                                $runs   = $budget > 0 ? (int) ceil($total_time / $budget) : 1;
 
                                 if ($subscriber_count > 0) {
                                     printf(
                                         esc_html__('Approximately %s for %d subscribers (%d batches)', 'create-a-newsletter-with-the-block-editor'),
-                                        human_time_diff(0, $total_time),
+                                        human_time_diff(0, max(60, $total_time)),
                                         $subscriber_count,
                                         $batches
                                     );
+
+                                    if ($runs > 1) {
+                                        echo '<br><span class="description">';
+                                        printf(
+                                            esc_html(
+                                                /* translators: %d: number of cron runs needed */
+                                                _n(
+                                                    'Spread over %d cron run, so allow for the gap between them.',
+                                                    'Spread over %d cron runs, so allow for the gap between them.',
+                                                    $runs,
+                                                    'create-a-newsletter-with-the-block-editor'
+                                                )
+                                            ),
+                                            $runs
+                                        );
+                                        echo '</span>';
+                                    }
                                 } else {
                                     esc_html_e('No subscribers found', 'create-a-newsletter-with-the-block-editor');
                                 }
@@ -447,11 +526,23 @@ class CANWBE_Batch_Config {
                         <h4><?php esc_html_e('Option A: Newsletter cron endpoint (recommended)', 'create-a-newsletter-with-the-block-editor'); ?></h4>
                         <p><em><?php esc_html_e('Processes newsletters AND all WP scheduled tasks. Also recovers stalled batches automatically.', 'create-a-newsletter-with-the-block-editor'); ?></em></p>
                         <div class="canwbe-code-block">
-                            <code id="canwbe-cron-cmd-a">/usr/bin/curl -s "<?php echo esc_url($cron_url); ?>" > /dev/null 2>&1</code>
+                            <code id="canwbe-cron-cmd-a">/usr/bin/curl -s "<?php echo esc_url($cron_url); ?>&amp;_=$(date +\%s)" > /dev/null 2>&1</code>
                             <button type="button" class="button button-small canwbe-copy-btn" data-target="canwbe-cron-cmd-a">
                                 <?php esc_html_e('Copy', 'create-a-newsletter-with-the-block-editor'); ?>
                             </button>
                         </div>
+                        <p class="description">
+                            <?php esc_html_e('The final parameter makes every call a different URL, so no page cache can serve an old response instead of running the job. The endpoint ignores it.', 'create-a-newsletter-with-the-block-editor'); ?>
+                            <br>
+                            <?php
+                            printf(
+                                /* translators: 1: percent sign, 2: escaped percent sign */
+                                esc_html__('Keep the backslash: in a crontab %1$s is a special character and must be written as %2$s, or the command will be cut short.', 'create-a-newsletter-with-the-block-editor'),
+                                '<code>%</code>',
+                                '<code>\%</code>'
+                            );
+                            ?>
+                        </p>
 
                         <h4><?php esc_html_e('Option B: Standard wp-cron.php (alternative)', 'create-a-newsletter-with-the-block-editor'); ?></h4>
                         <p><em><?php esc_html_e('Standard WordPress cron trigger. Use this if Option A is not available.', 'create-a-newsletter-with-the-block-editor'); ?></em></p>

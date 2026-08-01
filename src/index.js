@@ -1,8 +1,10 @@
 import { registerBlockType } from '@wordpress/blocks';
+import { registerPlugin } from '@wordpress/plugins';
 import { useBlockProps, useInnerBlocksProps } from '@wordpress/block-editor';
 import { __ } from '@wordpress/i18n';
 import metadata from './block.json';
 import Edit from './edit';
+import NewsletterMetaFields from './components/NewsletterMetaFields';
 
 import './style.css';
 import './index.css';
@@ -16,6 +18,13 @@ import GdprInfoEdit from './blocks/gdpr-info/edit';
 import SubmitButtonEdit from './blocks/submit-button/edit';
 import SuccessMessageEdit from './blocks/success-message/edit';
 import ErrorMessageEdit from './blocks/error-message/edit';
+
+// ─── Newsletter document panels (intro message, recipients, design) ──
+
+registerPlugin( 'canwbe-newsletter-meta-fields', {
+	render: NewsletterMetaFields,
+	icon: 'email',
+} );
 
 // ─── Full supports shared by all child blocks ───────────────────
 

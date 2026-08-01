@@ -57,7 +57,8 @@ function canwbe_process_newsletter_sending($post) {
             $email_data['subject'],
             $email_data['message'],
             $email_data['headers'],
-            $email_data['unsubscribe_message']
+            $email_data['unsubscribe_message'],
+            $email_data['from_name']
         );
 
         // Store batch ID for tracking
@@ -85,21 +86,21 @@ function canwbe_prepare_email_content($post) {
     // Build message
     $message = '';
 
+    // Web view link always goes first, whether or not there is an intro message.
+    $web_view_enabled = get_option('canwbe_web_view_enabled', 'yes');
+    if ($web_view_enabled === 'yes') {
+        $web_view_text = get_option('canwbe_web_view_text', __('View on the web with graphics and images', 'create-a-newsletter-with-the-block-editor'));
+        $web_view_text = apply_filters('canwbe_web_view_text', $web_view_text);
+
+        if (!empty($web_view_text)) {
+            $message .= '<p class="canwbe-web-view"><a href="' . esc_url($newsletter_link) . '">' . esc_html($web_view_text) . '</a></p>';
+        }
+    }
+
     // Add intro message if provided
     $intro_message = get_post_meta($post->ID, 'canwbe_intro_message', true);
     if (!empty($intro_message)) {
-        $message .= wp_kses_post($intro_message) . '<br><br>';
-
-        // Add web view link if enabled
-        $web_view_enabled = get_option('canwbe_web_view_enabled', 'yes');
-        if ($web_view_enabled === 'yes') {
-            $web_view_text = get_option('canwbe_web_view_text', __('View on the web with graphics and images', 'create-a-newsletter-with-the-block-editor'));
-            $web_view_text = apply_filters('canwbe_web_view_text', $web_view_text);
-
-            if (!empty($web_view_text)) {
-                $message .= '<a href="' . esc_url($newsletter_link) . '">' . esc_html($web_view_text) . '</a><br><br>';
-            }
-        }
+        $message .= wpautop(wp_kses_post($intro_message));
     }
 
     // Add main content
@@ -109,8 +110,14 @@ function canwbe_prepare_email_content($post) {
     $variables = canwbe_get_default_css_variables();
     $message = canwbe_replace_css_variables($message, $variables);
 
+    // Resolve the design tokens for this newsletter (theme defaults + overrides).
+    $design = canwbe_get_email_design($post->ID);
+
     // Keep the original Gutenberg output, but adapt layout blocks for email clients.
-    $message = canwbe_prepare_gutenberg_email_layout($message);
+    $message = canwbe_prepare_gutenberg_email_layout($message, $design);
+
+    // Wrap in a centered, width-constrained document.
+    $message = canwbe_render_email_document($message, $design);
 
     // Prepare headers
     $headers = array('Content-Type: text/html; charset=UTF-8');
@@ -128,8 +135,70 @@ function canwbe_prepare_email_content($post) {
         'message' => $message,
         'headers' => $headers,
         'unsubscribe_message' => $unsubscribe_message,
-        'excerpt' => $newsletter_excerpt
+        'excerpt' => $newsletter_excerpt,
+        'from_name' => canwbe_get_newsletter_from_name($post)
     );
+}
+
+/**
+ * Get the sender name for a newsletter.
+ *
+ * The excerpt doubles as the "sender" field in this plugin (see the Number or
+ * Sender column in includes/admin-columns.php), so it takes precedence over the
+ * site name.
+ *
+ * @since 1.11.0
+ *
+ * @param WP_Post $post Newsletter post.
+ * @return string Sender name.
+ */
+function canwbe_get_newsletter_from_name($post) {
+    $from_name = '';
+
+    if ($post instanceof WP_Post && !empty($post->post_excerpt)) {
+        $from_name = wp_strip_all_tags($post->post_excerpt);
+    }
+
+    if (empty($from_name)) {
+        $from_name = get_bloginfo('name');
+    }
+
+    return sanitize_text_field($from_name);
+}
+
+/**
+ * Sender name applied while a newsletter email is being sent.
+ *
+ * Stored in a static so the filter can be a named function — closures cannot be
+ * removed with remove_filter().
+ *
+ * @since 1.11.0
+ *
+ * @param string|null $set_to New value, or null to read the current one.
+ * @return string Current sender name.
+ */
+function canwbe_current_from_name($set_to = null) {
+    static $from_name = '';
+
+    if (null !== $set_to) {
+        $from_name = (string) $set_to;
+    }
+
+    return $from_name;
+}
+
+/**
+ * Filter callback returning the newsletter sender name.
+ *
+ * @since 1.11.0
+ *
+ * @param string $name Default sender name.
+ * @return string Sender name.
+ */
+function canwbe_filter_mail_from_name($name) {
+    $from_name = canwbe_current_from_name();
+
+    return !empty($from_name) ? $from_name : $name;
 }
 
 /**
@@ -138,10 +207,18 @@ function canwbe_prepare_email_content($post) {
  * Converts columns to presentation tables and adds minimal inline image styles.
  *
  * @since 1.10.1
+ * @since 1.11.0 Applies the resolved design tokens.
+ *
+ * @param string $html   Email body HTML.
+ * @param array  $design Optional resolved design tokens.
  */
-function canwbe_prepare_gutenberg_email_layout($html) {
+function canwbe_prepare_gutenberg_email_layout($html, $design = array()) {
     if (!class_exists('DOMDocument')) {
         return $html;
+    }
+
+    if (empty($design)) {
+        $design = canwbe_get_email_design();
     }
 
     $document = new DOMDocument('1.0', 'UTF-8');
@@ -155,7 +232,7 @@ function canwbe_prepare_gutenberg_email_layout($html) {
 		canwbe_prepare_email_image_block($figure);
 	}
 
-	canwbe_prepare_email_text_spacing($document);
+	canwbe_prepare_email_text_spacing($document, $design);
 	canwbe_convert_image_rows_to_email_tables($document, $xpath);
 
 	foreach ($xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " wp-block-columns ")]') as $columns) {
@@ -250,23 +327,64 @@ function canwbe_replace_children_with_email_table($document, $parent, $nodes) {
 }
 
 /**
- * Prepare compact text spacing for email clients.
+ * Apply the design tokens to text elements.
+ *
+ * Email clients ignore most stylesheet rules, so typography, spacing and colors
+ * are written inline on every element.
  *
  * @since 1.10.2
+ * @since 1.11.0 Uses the resolved design tokens instead of fixed compact values.
  *
  * @param DOMDocument $document DOM document.
+ * @param array       $design   Resolved design tokens.
  */
-function canwbe_prepare_email_text_spacing($document) {
-	$heading_tags = array('h1', 'h2', 'h3', 'h4', 'h5', 'h6');
+function canwbe_prepare_email_text_spacing($document, $design) {
+	$body_style = sprintf(
+		'font-family:%s;font-size:%dpx;line-height:%s;color:%s;',
+		$design['font_family'],
+		(int) $design['font_size'],
+		$design['line_height'],
+		$design['text_color']
+	);
 
 	foreach ($document->getElementsByTagName('p') as $paragraph) {
-		canwbe_append_style($paragraph, 'margin:0 0 6px;line-height:1.35;');
+		canwbe_append_style($paragraph, 'margin:0 0 ' . (int) $design['paragraph_spacing'] . 'px;' . $body_style);
 	}
 
-	foreach ($heading_tags as $tag) {
-		foreach ($document->getElementsByTagName($tag) as $heading) {
-			canwbe_append_style($heading, 'margin:12px 0 4px;line-height:1.15;');
+	foreach (array('li', 'td') as $tag) {
+		foreach ($document->getElementsByTagName($tag) as $element) {
+			canwbe_append_style($element, $body_style);
 		}
+	}
+
+	$heading_sizes = array(
+		'h1' => (int) $design['h1_size'],
+		'h2' => (int) $design['h2_size'],
+		'h3' => (int) $design['h3_size'],
+		'h4' => (int) $design['h4_size'],
+		'h5' => (int) $design['font_size'],
+		'h6' => (int) $design['font_size'],
+	);
+
+	foreach ($heading_sizes as $tag => $size) {
+		foreach ($document->getElementsByTagName($tag) as $heading) {
+			canwbe_append_style(
+				$heading,
+				sprintf(
+					'margin:%dpx 0 %dpx;font-family:%s;font-size:%dpx;line-height:%s;color:%s;',
+					(int) $design['heading_spacing'],
+					(int) round($design['heading_spacing'] / 3),
+					$design['heading_font_family'],
+					$size,
+					$design['heading_line_height'],
+					$design['text_color']
+				)
+			);
+		}
+	}
+
+	foreach ($document->getElementsByTagName('a') as $link) {
+		canwbe_append_style($link, 'color:' . $design['link_color'] . ';');
 	}
 }
 
@@ -377,13 +495,30 @@ function canwbe_dom_inner_html($element) {
  * Append per-recipient footer content to email content.
  *
  * @since 1.10.0
+ * @since 1.11.0 Inserts the footer inside the styled container.
  *
  * @param string $html        Email HTML.
  * @param string $footer_html Footer HTML to append.
  * @return string Email HTML with footer content.
  */
 function canwbe_append_email_footer_content($html, $footer_html) {
-    return $html . '<br><br>' . $footer_html;
+    $design = canwbe_get_email_design();
+    $footer = sprintf(
+        '<div style="margin-top:%dpx;padding-top:%dpx;border-top:1px solid #e0e0e0;font-family:%s;font-size:%dpx;line-height:%s;color:%s;">%s</div>',
+        (int) $design['heading_spacing'],
+        (int) $design['paragraph_spacing'],
+        $design['font_family'],
+        max(13, (int) $design['font_size'] - 3),
+        $design['line_height'],
+        $design['text_color'],
+        $footer_html
+    );
+
+    if (false !== strpos($html, CANWBE_FOOTER_PLACEHOLDER)) {
+        return str_replace(CANWBE_FOOTER_PLACEHOLDER, $footer, $html);
+    }
+
+    return $html . '<br><br>' . $footer;
 }
 
 /**
@@ -396,9 +531,8 @@ function canwbe_send_direct_emails($post, $subscribers, $email_data) {
     ));
 
     // Set sender name filter
-    add_filter('wp_mail_from_name', function($name) use ($email_data) {
-        return sanitize_text_field($email_data['excerpt']);
-    });
+    canwbe_current_from_name($email_data['from_name']);
+    add_filter('wp_mail_from_name', 'canwbe_filter_mail_from_name');
 
     $success_count = 0;
     $failed_count = 0;
@@ -435,9 +569,8 @@ function canwbe_send_direct_emails($post, $subscribers, $email_data) {
     }
 
     // Remove sender name filter
-    remove_filter('wp_mail_from_name', function($name) use ($email_data) {
-        return sanitize_text_field($email_data['excerpt']);
-    });
+    remove_filter('wp_mail_from_name', 'canwbe_filter_mail_from_name');
+    canwbe_current_from_name('');
 
     canwbe_log('Direct sending completed', array(
         'post_id' => $post->ID,
@@ -638,7 +771,13 @@ function canwbe_handle_send_test_email() {
         '<p>' . esc_html__('This is a test email. No subscribers received this message.', 'create-a-newsletter-with-the-block-editor') . '</p>'
     );
 
+    canwbe_current_from_name($email_data['from_name']);
+    add_filter('wp_mail_from_name', 'canwbe_filter_mail_from_name');
+
     $sent = wp_mail($test_email, $subject, $message, $email_data['headers']);
+
+    remove_filter('wp_mail_from_name', 'canwbe_filter_mail_from_name');
+    canwbe_current_from_name('');
 
     canwbe_log('Test newsletter email sent', array(
         'post_id' => $post_id,

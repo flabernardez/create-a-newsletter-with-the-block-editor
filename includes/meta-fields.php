@@ -62,6 +62,31 @@ function canwbe_register_newsletter_meta() {
         )
     );
 
+    // Field for per-newsletter design overrides
+    register_post_meta(
+        'newsletter',
+        CANWBE_DESIGN_META,
+        array(
+            'type'              => 'object',
+            'single'            => true,
+            'default'           => array(),
+            'sanitize_callback' => 'canwbe_sanitize_email_design_meta',
+            'auth_callback'     => function () {
+                return current_user_can('edit_posts');
+            },
+            'show_in_rest'      => array(
+                'schema' => array(
+                    'type'                 => 'object',
+                    'additionalProperties' => false,
+                    'properties'           => array_fill_keys(
+                        array_keys(canwbe_get_email_design_fields()),
+                        array('type' => 'string')
+                    ),
+                ),
+            ),
+        )
+    );
+
     // Field for batch ID (internal use)
     register_post_meta(
         'newsletter',
@@ -101,6 +126,21 @@ function canwbe_sanitize_roles( $roles ) {
 }
 
 /**
+ * Sanitize the per-newsletter design overrides.
+ *
+ * Values are kept as strings so they always match the REST schema; the
+ * rendering side casts them when it resolves the design tokens.
+ *
+ * @since 1.11.0
+ *
+ * @param mixed $design Raw meta value.
+ * @return array Sanitized overrides.
+ */
+function canwbe_sanitize_email_design_meta( $design ) {
+	return array_map( 'strval', canwbe_sanitize_email_design( $design ) );
+}
+
+/**
  * Enqueue editor assets and pass roles to JavaScript
  */
 function canwbe_enqueue_editor_assets() {
@@ -110,21 +150,31 @@ function canwbe_enqueue_editor_assets() {
         return;
     }
 
-    wp_enqueue_script(
-        'canwbe-editor-script',
-        CANWBE_PLUGIN_URL . 'build/index.js',
-        array(
-            'wp-plugins',
-            'wp-edit-post',
-            'wp-element',
-            'wp-components',
-            'wp-data',
-            'wp-i18n',
-            'wp-core-data',
-        ),
-        CANWBE_VERSION,
-        true
-    );
+    // build/index.js is already registered as the block editor script; reuse
+    // that handle so the bundle is not loaded (and its blocks registered) twice.
+    $handle = generate_block_asset_handle('canwbe/subscription-form', 'editorScript');
+
+    if (!wp_script_is($handle, 'registered')) {
+        $handle = 'canwbe-editor-script';
+
+        wp_register_script(
+            $handle,
+            CANWBE_PLUGIN_URL . 'build/index.js',
+            array(
+                'wp-plugins',
+                'wp-edit-post',
+                'wp-element',
+                'wp-components',
+                'wp-data',
+                'wp-i18n',
+                'wp-core-data',
+            ),
+            CANWBE_VERSION,
+            true
+        );
+    }
+
+    wp_enqueue_script($handle);
 
     // Get all user roles for the editor
     global $wp_roles;
@@ -140,14 +190,14 @@ function canwbe_enqueue_editor_assets() {
 
     // Localize script with roles data
     wp_localize_script(
-        'canwbe-editor-script',
+        $handle,
         'canwbeRoles',
         $roles
     );
 
     // Also add some config data
     wp_localize_script(
-        'canwbe-editor-script',
+        $handle,
         'canwbeConfig',
         array(
             'pluginUrl' => CANWBE_PLUGIN_URL,
@@ -156,6 +206,18 @@ function canwbe_enqueue_editor_assets() {
             // Add translatable strings for JavaScript
             'i18n'     => array(
                 'helpTextRoles' => __('Separate with commas or Enter key.', 'create-a-newsletter-with-the-block-editor'),
+            ),
+            // Design options: font list and the values inherited from the theme
+            'design'   => array(
+                'fonts'    => array_map(
+                    function ($key, $stack) {
+                        return array('value' => $key, 'label' => $stack['label']);
+                    },
+                    array_keys(canwbe_get_email_font_stacks()),
+                    canwbe_get_email_font_stacks()
+                ),
+                'defaults' => canwbe_get_theme_design_defaults(),
+                'settingsUrl' => admin_url('edit.php?post_type=newsletter&page=canwbe-email-design'),
             ),
         )
     );

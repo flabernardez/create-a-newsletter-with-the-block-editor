@@ -25,7 +25,10 @@ require_once CANWBE_PLUGIN_PATH . 'includes/custom-post-type.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/meta-fields.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/admin-columns.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/user-roles.php';
+require_once CANWBE_PLUGIN_PATH . 'includes/email-design.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/email-sender.php';
+require_once CANWBE_PLUGIN_PATH . 'includes/email-design-settings.php';
+require_once CANWBE_PLUGIN_PATH . 'includes/subscriber-catchup.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/pages-manager.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/subscriber-management.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/email-settings.php';
@@ -35,6 +38,7 @@ $advanced_files = array(
     'includes/cron-endpoint.php',
     'includes/batch-email-sender.php',
     'includes/batch-email-config.php',
+    'includes/batch-health.php',
     'includes/debug-batch.php',
     'includes/subscription-form-block.php'
 );

@@ -21,8 +21,18 @@ function canwbe_set_mail_from($email) {
     return 'info@' . $domain;
 }
 
+/**
+ * Sender name for newsletter emails.
+ *
+ * Uses the newsletter excerpt, which this plugin treats as the sender field,
+ * falling back to the site name.
+ *
+ * @since 1.11.0
+ */
 function canwbe_set_mail_from_name($name) {
-    return 'Your Sender Name'; // Change this to the desired sender name
+    $from_name = canwbe_current_from_name();
+
+    return !empty($from_name) ? $from_name : get_bloginfo('name');
 }
 
 /**
@@ -30,6 +40,8 @@ function canwbe_set_mail_from_name($name) {
  */
 function canwbe_set_sender_for_newsletter($new_status, $old_status, $post) {
     if ($post->post_type === 'newsletter' && $new_status === 'publish' && $old_status !== 'publish') {
+        canwbe_current_from_name(canwbe_get_newsletter_from_name($post));
+
         add_filter('wp_mail_from', 'canwbe_set_mail_from');
         add_filter('wp_mail_from_name', 'canwbe_set_mail_from_name');
     }

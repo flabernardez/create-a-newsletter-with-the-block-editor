@@ -186,8 +186,11 @@ function canwbe_confirm_subscriber( $user_id, $token ) {
 		return new WP_Error( 'invalid_user', __( 'User not found.', 'create-a-newsletter-with-the-block-editor' ) );
 	}
 
-	// Activate subscription.
-	$user->set_role( 'newsletter_subscriber' );
+	// Activate subscription without overwriting existing roles.
+	$was_subscriber = canwbe_is_newsletter_subscriber( $user_id );
+	if ( ! $was_subscriber ) {
+		$user->add_role( 'newsletter_subscriber' );
+	}
 	update_user_meta( $user_id, 'canwbe_email_confirmed', '1' );
 
 	// Clean up confirmation meta.
@@ -200,7 +203,18 @@ function canwbe_confirm_subscriber( $user_id, $token ) {
 	canwbe_log( 'Subscriber confirmed', array(
 		'user_id' => $user_id,
 		'email'   => $user->user_email,
+		'roles'   => $user->roles,
 	) );
+
+	/**
+	 * Fires once a subscriber has confirmed their subscription.
+	 *
+	 * @since 1.11.0
+	 *
+	 * @param int  $user_id        Confirmed user ID.
+	 * @param bool $was_subscriber Whether the user already had the subscriber role.
+	 */
+	do_action( 'canwbe_subscriber_confirmed', $user_id, $was_subscriber );
 
 	return true;
 }

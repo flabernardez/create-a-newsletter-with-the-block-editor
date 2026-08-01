@@ -19,9 +19,23 @@ class CANWBE_Batch_Email_Sender {
      * Configuration constants
      */
     const BATCH_SIZE = 10;          // Number of emails per batch
-    const BATCH_DELAY = 30;         // Seconds between batches
+    const BATCH_DELAY = 30;         // Seconds between batches, cron fallback only
+    const EMAIL_DELAY = 1;          // Seconds between individual emails
     const MAX_RETRIES = 3;          // Maximum retry attempts per email
     const RETRY_DELAY = 300;        // Seconds before retry (5 minutes)
+
+    // A queued batch schedules its first event 5 seconds out, so two minutes
+    // without starting always means the event was lost. A processing batch may
+    // legitimately be slow, so it gets a longer rope.
+    const STALL_THRESHOLD_QUEUED = 120;      // Seconds
+    const STALL_THRESHOLD_PROCESSING = 600;  // Seconds
+
+    // Autoloaded flag telling recovery whether it is worth querying wp_options.
+    const ACTIVE_FLAG_OPTION = 'canwbe_has_active_batches';
+
+    // Guards against two overlapping cron hits mailing the same batch twice.
+    const DRAIN_LOCK_OPTION = 'canwbe_drain_lock';
+    const DRAIN_LOCK_TTL    = 900; // Seconds before a lock counts as abandoned.
 
     /**
      * Initialize the batch email system
@@ -36,8 +50,10 @@ class CANWBE_Batch_Email_Sender {
         // Admin page hooks
         add_action('admin_menu', array(__CLASS__, 'add_admin_menu'));
 
-        // Stalled batch recovery on admin loads (throttled)
-        add_action('admin_init', array(__CLASS__, 'maybe_recover_stalled_batches'));
+        // Stalled batch recovery on any page load, admin or front end (throttled).
+        // Cron is not always configured, so recovery cannot depend on someone
+        // opening the dashboard.
+        add_action('init', array(__CLASS__, 'maybe_recover_stalled_batches'), 20);
 
         // AJAX hooks for admin interface - UPDATED
         add_action('wp_ajax_canwbe_cancel_batch', array(__CLASS__, 'ajax_cancel_batch'));
@@ -78,8 +94,13 @@ class CANWBE_Batch_Email_Sender {
     /**
      * UPDATED: Queue newsletter for batch sending (with safe initialization)
      */
-    public static function queue_newsletter($post_id, $subscribers, $subject, $message, $headers, $unsubscribe_message) {
+    public static function queue_newsletter($post_id, $subscribers, $subject, $message, $headers, $unsubscribe_message, $from_name = '') {
         $batch_id = 'newsletter_' . $post_id . '_' . time();
+
+        // Sending happens later from cron, so the sender name travels with the batch.
+        if (empty($from_name)) {
+            $from_name = canwbe_get_newsletter_from_name(get_post($post_id));
+        }
 
         // Prepare email queue
         $email_queue = array();
@@ -97,6 +118,7 @@ class CANWBE_Batch_Email_Sender {
                 'subject' => $subject,
                 'message' => $final_message,
                 'headers' => $headers,
+                'from_name' => $from_name,
                 'status' => 'pending',
                 'attempts' => 0,
                 'last_attempt' => null,
@@ -114,6 +136,9 @@ class CANWBE_Batch_Email_Sender {
 
         update_option('canwbe_batch_' . $batch_id, $batch_data);
 
+        // Let recovery know there is something worth looking at.
+        update_option(self::ACTIVE_FLAG_OPTION, 1);
+
         // Schedule first batch
         wp_schedule_single_event(time() + 5, 'canwbe_process_email_batch', array($batch_id));
 
@@ -128,19 +153,25 @@ class CANWBE_Batch_Email_Sender {
 
     /**
      * UPDATED: Process a batch of emails (ensure proper status updates)
+     *
+     * @param string $batch_id Batch identifier.
+     * @param bool   $chained  True when called from drain_batches(), which runs
+     *                         the next batch itself instead of waiting for cron.
+     *                         Suppresses scheduling so the two do not collide.
+     * @return string One of 'more', 'done', 'retry', 'cancelled' or 'missing'.
      */
-    public static function process_email_batch($batch_id) {
+    public static function process_email_batch($batch_id, $chained = false) {
         $batch_data = get_option('canwbe_batch_' . $batch_id);
 
         if (!$batch_data || !is_array($batch_data)) {
-            return;
+            return 'missing';
         }
 
         // Initialize batch data safely
         $batch_data = self::initialize_batch_data($batch_data);
 
         if ($batch_data['status'] === 'cancelled') {
-            return;
+            return 'cancelled';
         }
 
         // Update status if first batch - ENSURE THIS HAPPENS
@@ -165,7 +196,7 @@ class CANWBE_Batch_Email_Sender {
 
         if (empty($emails_to_process)) {
             self::complete_batch($batch_id, $batch_data);
-            return;
+            return 'done';
         }
 
         self::log_batch_event($batch_id, 'Processing batch', array(
@@ -213,9 +244,11 @@ class CANWBE_Batch_Email_Sender {
                 }
             }
 
-            // Small delay between individual emails
-            if ($index < count($emails_to_process) - 1) {
-                sleep(1);
+            // Small delay between individual emails, so a large newsletter does
+            // not look like a burst to the SMTP provider.
+            $email_delay = self::get_email_delay();
+            if ($email_delay > 0 && $index < count($emails_to_process) - 1) {
+                sleep($email_delay);
             }
         }
 
@@ -230,28 +263,188 @@ class CANWBE_Batch_Email_Sender {
         });
 
         if (!empty($pending_emails)) {
-            wp_schedule_single_event(time() + self::get_batch_delay(), 'canwbe_process_email_batch', array($batch_id));
+            // When chained, the caller runs the next batch straight away and
+            // schedules a fallback event only if it runs out of time.
+            if (!$chained) {
+                wp_schedule_single_event(time() + self::get_batch_delay(), 'canwbe_process_email_batch', array($batch_id));
 
-            self::log_batch_event($batch_id, 'Next batch scheduled', array(
-                'pending_emails' => count($pending_emails),
-                'delay' => self::get_batch_delay()
-            ));
-        } else {
-            // Schedule retry for failed emails
-            $retry_emails = array_filter($batch_data['email_queue'], function($email) {
-                return isset($email['status']) && $email['status'] === 'retry';
-            });
-
-            if (!empty($retry_emails)) {
-                wp_schedule_single_event(time() + self::RETRY_DELAY, 'canwbe_retry_failed_emails', array($batch_id));
-
-                self::log_batch_event($batch_id, 'Retry scheduled', array(
-                    'retry_emails' => count($retry_emails)
+                self::log_batch_event($batch_id, 'Next batch scheduled', array(
+                    'pending_emails' => count($pending_emails),
+                    'delay' => self::get_batch_delay()
                 ));
-            } else {
-                self::complete_batch($batch_id, $batch_data);
+            }
+
+            return 'more';
+        }
+
+        // Schedule retry for failed emails
+        $retry_emails = array_filter($batch_data['email_queue'], function($email) {
+            return isset($email['status']) && $email['status'] === 'retry';
+        });
+
+        if (!empty($retry_emails)) {
+            wp_schedule_single_event(time() + self::RETRY_DELAY, 'canwbe_retry_failed_emails', array($batch_id));
+
+            self::log_batch_event($batch_id, 'Retry scheduled', array(
+                'retry_emails' => count($retry_emails)
+            ));
+
+            return 'retry';
+        }
+
+        self::complete_batch($batch_id, $batch_data);
+
+        return 'done';
+    }
+
+    /**
+     * Send every pending batch back to back until the deadline.
+     *
+     * One cron hit used to move one batch, because the next one was scheduled
+     * for time() + BATCH_DELAY and was not due yet. With a cron every 30 minutes
+     * that turned a nine minute job into seven hours. Waiting on the clock is
+     * pointless while we already hold a live request: this drains the queue in
+     * place and only hands the remainder back to cron when time runs out.
+     *
+     * The per-email delay stays, so the SMTP provider still sees a steady rate
+     * rather than a burst.
+     *
+     * @since 1.11.0
+     *
+     * @param int $deadline Unix timestamp to stop at.
+     * @return array {
+     *     @type int $batches Batches processed.
+     *     @type int $emails  Emails sent or definitively failed.
+     * }
+     */
+    public static function drain_batches($deadline) {
+        global $wpdb;
+
+        $results = array('batches' => 0, 'emails' => 0);
+
+        // Same cheap gate recovery uses: nothing active, no query.
+        if (!get_option(self::ACTIVE_FLAG_OPTION)) {
+            return $results;
+        }
+
+        // A drain can outlive the gap between two cron hits, and two of them on
+        // the same batch would mail some subscribers twice. Duplicates are the
+        // one failure worth locking against.
+        if (!self::acquire_drain_lock()) {
+            return $results;
+        }
+
+        $rows = $wpdb->get_results(
+            "SELECT option_name
+            FROM {$wpdb->options}
+            WHERE option_name LIKE 'canwbe_batch_%'
+            AND option_name NOT LIKE 'canwbe_batch_logs'
+            ORDER BY option_id ASC
+            LIMIT 50"
+        );
+
+        foreach ($rows as $row) {
+            $batch_id     = str_replace('canwbe_batch_', '', $row->option_name);
+            $last_outcome = null;
+
+            while (time() < $deadline) {
+                $batch_data = get_option($row->option_name);
+
+                if (!is_array($batch_data)) {
+                    break;
+                }
+
+                $batch_data = self::initialize_batch_data($batch_data);
+
+                if (!in_array($batch_data['status'], array('queued', 'processing'), true)) {
+                    break;
+                }
+
+                $has_pending = false;
+                foreach ($batch_data['email_queue'] as $email) {
+                    if (isset($email['status']) && 'pending' === $email['status']) {
+                        $has_pending = true;
+                        break;
+                    }
+                }
+
+                if (!$has_pending) {
+                    break;
+                }
+
+                // Any event still queued for this batch would only repeat the
+                // work we are about to do here.
+                wp_clear_scheduled_hook('canwbe_process_email_batch', array($batch_id));
+
+                $before = (int) $batch_data['sent_emails'] + (int) $batch_data['failed_emails'];
+
+                $last_outcome = self::process_email_batch($batch_id, true);
+                $results['batches']++;
+
+                $after = get_option($row->option_name);
+                if (is_array($after) && isset($after['sent_emails'], $after['failed_emails'])) {
+                    $results['emails'] += max(0, ((int) $after['sent_emails'] + (int) $after['failed_emails']) - $before);
+                }
+
+                if ('more' !== $last_outcome) {
+                    break;
+                }
+            }
+
+            // Out of time with work left: cron picks it up from here.
+            if ('more' === $last_outcome) {
+                wp_schedule_single_event(
+                    time() + self::get_batch_delay(),
+                    'canwbe_process_email_batch',
+                    array($batch_id)
+                );
+
+                self::log_batch_event($batch_id, 'Drain paused, next batch scheduled', array(
+                    'batches_this_run' => $results['batches'],
+                ));
             }
         }
+
+        self::release_drain_lock();
+
+        return $results;
+    }
+
+    /**
+     * Take the drain lock, or report that someone else holds it.
+     *
+     * add_option() is atomic here because option_name carries a unique index,
+     * so two simultaneous requests cannot both succeed. A lock left behind by a
+     * request the server killed expires on its own.
+     *
+     * @since 1.11.0
+     *
+     * @return bool True when the lock was acquired.
+     */
+    private static function acquire_drain_lock() {
+        if (add_option(self::DRAIN_LOCK_OPTION, time(), '', 'no')) {
+            return true;
+        }
+
+        $held_since = (int) get_option(self::DRAIN_LOCK_OPTION);
+
+        if ((time() - $held_since) < self::DRAIN_LOCK_TTL) {
+            return false;
+        }
+
+        // Stale: the holder died without releasing it.
+        update_option(self::DRAIN_LOCK_OPTION, time(), false);
+
+        return true;
+    }
+
+    /**
+     * Release the drain lock.
+     *
+     * @since 1.11.0
+     */
+    private static function release_drain_lock() {
+        delete_option(self::DRAIN_LOCK_OPTION);
     }
 
     /**
@@ -259,12 +452,25 @@ class CANWBE_Batch_Email_Sender {
      */
     private static function send_single_email($email_data) {
         try {
+            // Cron runs outside the publish request, so the sender name is
+            // re-applied here from the queued data.
+            $has_from_name = !empty($email_data['from_name']);
+            if ($has_from_name) {
+                canwbe_current_from_name($email_data['from_name']);
+                add_filter('wp_mail_from_name', 'canwbe_filter_mail_from_name');
+            }
+
             $success = wp_mail(
                 $email_data['to'],
                 $email_data['subject'],
                 $email_data['message'],
                 $email_data['headers']
             );
+
+            if ($has_from_name) {
+                remove_filter('wp_mail_from_name', 'canwbe_filter_mail_from_name');
+                canwbe_current_from_name('');
+            }
 
             // Check if WP Mail SMTP is active and get detailed results
             if (function_exists('wp_mail_smtp')) {
@@ -284,6 +490,9 @@ class CANWBE_Batch_Email_Sender {
             return $success;
 
         } catch (Exception $e) {
+            remove_filter('wp_mail_from_name', 'canwbe_filter_mail_from_name');
+            canwbe_current_from_name('');
+
             error_log('CANWBE Email sending exception: ' . $e->getMessage());
             return false;
         }
@@ -438,6 +647,9 @@ class CANWBE_Batch_Email_Sender {
 
         update_option('canwbe_batch_' . $new_batch_id, $new_batch_data);
 
+        // Let recovery know there is something worth looking at.
+        update_option(self::ACTIVE_FLAG_OPTION, 1);
+
         // Update post meta with new batch ID
         update_post_meta($post_id, '_newsletter_batch_id', $new_batch_id);
 
@@ -519,9 +731,25 @@ class CANWBE_Batch_Email_Sender {
 
 
     /**
-     * Run stalled batch recovery on admin loads, throttled to once every 5 minutes
+     * Run stalled batch recovery on page loads, throttled to once every 5 minutes
      */
     public static function maybe_recover_stalled_batches() {
+        // Cron runs the scheduled events itself; nothing to rescue from there.
+        if (wp_doing_cron()) {
+            return;
+        }
+
+        // The external cron endpoint calls recover_stalled_batches() directly.
+        if (isset($_GET['canwbe_cron'])) {
+            return;
+        }
+
+        // Nothing has ever been queued, or the last sweep found no active batch:
+        // bail out before touching wp_options.
+        if (!get_option(self::ACTIVE_FLAG_OPTION)) {
+            return;
+        }
+
         $last_check = get_transient('canwbe_last_stall_check');
         if ($last_check) {
             return;
@@ -537,7 +765,7 @@ class CANWBE_Batch_Email_Sender {
      *
      * A batch is considered stalled if:
      * - Status is 'processing' or 'queued'
-     * - No progress in the last 10 minutes
+     * - No progress for longer than the threshold for that status
      * - No scheduled WP-Cron event exists for it (or event is overdue)
      *
      * @return array Recovery results with 'recovered' and 'pending' counts
@@ -545,7 +773,6 @@ class CANWBE_Batch_Email_Sender {
     public static function recover_stalled_batches() {
         global $wpdb;
 
-        $stall_threshold = 10 * MINUTE_IN_SECONDS;
         $results = array('recovered' => 0, 'pending' => 0);
 
         $batch_options = $wpdb->get_results(
@@ -591,7 +818,7 @@ class CANWBE_Batch_Email_Sender {
             $last_activity = self::get_batch_last_activity($batch_data);
             $time_since_activity = time() - $last_activity;
 
-            if ($time_since_activity < $stall_threshold) {
+            if ($time_since_activity < self::get_stall_threshold($status)) {
                 continue;
             }
 
@@ -615,7 +842,27 @@ class CANWBE_Batch_Email_Sender {
             $results['recovered']++;
         }
 
+        // Nothing pending: stop sweeping wp_options on every page load until a
+        // new newsletter is queued. Self-healing, so the flag cannot drift.
+        if (0 === $results['pending']) {
+            update_option(self::ACTIVE_FLAG_OPTION, 0);
+        }
+
         return $results;
+    }
+
+    /**
+     * How long a batch may sit without progress before it is considered stalled
+     *
+     * @param string $status Batch status ('queued' or 'processing').
+     * @return int Seconds.
+     */
+    public static function get_stall_threshold($status) {
+        $threshold = ('queued' === $status)
+            ? self::STALL_THRESHOLD_QUEUED
+            : self::STALL_THRESHOLD_PROCESSING;
+
+        return (int) apply_filters('canwbe_stall_threshold', $threshold, $status);
     }
 
     /**
@@ -624,7 +871,7 @@ class CANWBE_Batch_Email_Sender {
      * @param array $batch_data
      * @return int Unix timestamp
      */
-    private static function get_batch_last_activity($batch_data) {
+    public static function get_batch_last_activity($batch_data) {
         $timestamps = array();
 
         if (!empty($batch_data['created_at'])) {
@@ -864,6 +1111,23 @@ Batch ID: %s', 'create-a-newsletter-with-the-block-editor'),
      */
     public static function get_batch_delay() {
         return (int) apply_filters('canwbe_batch_delay', get_option('canwbe_batch_delay', self::BATCH_DELAY));
+    }
+
+    /**
+     * Get the pause between individual emails, in seconds.
+     *
+     * This is the real throttle now that batches no longer wait on the clock:
+     * one second per email is a rate every SMTP provider tolerates. Set the
+     * option to 0 on a provider that does not need it.
+     *
+     * @since 1.11.0
+     *
+     * @return int Seconds, never negative.
+     */
+    public static function get_email_delay() {
+        $delay = apply_filters('canwbe_email_delay', get_option('canwbe_email_delay', self::EMAIL_DELAY));
+
+        return max(0, (int) $delay);
     }
 
     /**
