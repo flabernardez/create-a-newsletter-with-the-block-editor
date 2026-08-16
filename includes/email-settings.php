@@ -13,12 +13,26 @@ if (!defined('ABSPATH')) {
 }
 
 /**
- * Set custom email address as "info@yourdomain.com" and name for the newsletter sender
+ * Sender address for newsletter emails.
+ *
+ * Returns the incoming address untouched unless one is configured, so whatever
+ * the site's SMTP plugin has verified with its provider keeps working. This used
+ * to force info@{domain}, which silently overrode a verified sender and put
+ * delivery at risk.
+ *
+ * @since 1.17.0 Only overrides when canwbe_from_email is set.
+ *
+ * @param string $email Address WordPress or the SMTP plugin resolved.
+ * @return string Address to send from.
  */
 function canwbe_set_mail_from($email) {
-    // Get the domain of the current site
-    $domain = parse_url(home_url(), PHP_URL_HOST);
-    return 'info@' . $domain;
+    $configured = get_option('canwbe_from_email', '');
+
+    if (!empty($configured) && is_email($configured)) {
+        return $configured;
+    }
+
+    return $email;
 }
 
 /**

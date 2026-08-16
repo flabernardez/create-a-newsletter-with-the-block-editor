@@ -24,18 +24,17 @@ class CANWBE_Batch_Email_Sender {
     const MAX_RETRIES = 3;          // Maximum retry attempts per email
     const RETRY_DELAY = 300;        // Seconds before retry (5 minutes)
 
-    // A queued batch schedules its first event 5 seconds out, so two minutes
-    // without starting always means the event was lost. A processing batch may
-    // legitimately be slow, so it gets a longer rope.
+    // The external cron runs once per minute. A processing batch gets one full
+    // cron budget plus a one-minute margin before recovery takes over.
     const STALL_THRESHOLD_QUEUED = 120;      // Seconds
-    const STALL_THRESHOLD_PROCESSING = 600;  // Seconds
+    const STALL_THRESHOLD_PROCESSING = 180;  // Seconds
 
     // Autoloaded flag telling recovery whether it is worth querying wp_options.
     const ACTIVE_FLAG_OPTION = 'canwbe_has_active_batches';
 
     // Guards against two overlapping cron hits mailing the same batch twice.
     const DRAIN_LOCK_OPTION = 'canwbe_drain_lock';
-    const DRAIN_LOCK_TTL    = 900; // Seconds before a lock counts as abandoned.
+    const DRAIN_LOCK_TTL    = 180; // Seconds before a lock counts as abandoned.
 
     /**
      * Initialize the batch email system
@@ -58,6 +57,7 @@ class CANWBE_Batch_Email_Sender {
         // AJAX hooks for admin interface - UPDATED
         add_action('wp_ajax_canwbe_cancel_batch', array(__CLASS__, 'ajax_cancel_batch'));
         add_action('wp_ajax_canwbe_cancel_and_restart_batch', array(__CLASS__, 'ajax_cancel_and_restart_batch')); // NEW
+        add_action('wp_ajax_canwbe_resume_batch', array(__CLASS__, 'ajax_resume_batch'));
         add_action('wp_ajax_canwbe_get_batch_status', array(__CLASS__, 'ajax_get_batch_status'));
 
         // Hook to clean old batch data
@@ -294,6 +294,12 @@ class CANWBE_Batch_Email_Sender {
                     break;
                 }
             }
+            unset($queue_email);
+
+            // Persist every result so the admin progress stays accurate and a
+            // terminated request cannot lose an entire partially sent batch.
+            $batch_data['status'] = 'processing';
+            update_option('canwbe_batch_' . $batch_id, $batch_data);
 
             // Small delay between individual emails, so a large newsletter does
             // not look like a burst to the SMTP provider.
@@ -620,6 +626,54 @@ class CANWBE_Batch_Email_Sender {
         }
 
         return false;
+    }
+
+    /**
+     * Resume a cancelled batch without recreating its recipient queue.
+     *
+     * @since 1.17.4
+     *
+     * @param string $batch_id Batch ID.
+     * @return bool Whether the batch was resumed.
+     */
+    public static function resume_batch($batch_id) {
+        $batch_data = get_option('canwbe_batch_' . $batch_id);
+
+        if (!$batch_data || !is_array($batch_data) || 'cancelled' !== $batch_data['status']) {
+            return false;
+        }
+
+        $has_pending = false;
+        foreach ($batch_data['email_queue'] as &$email) {
+            if ('retry' === $email['status']) {
+                $email['status'] = 'pending';
+            }
+
+            if ('pending' === $email['status']) {
+                $has_pending = true;
+            }
+        }
+        unset($email);
+
+        if (!$has_pending) {
+            return false;
+        }
+
+        $batch_data['status'] = 'queued';
+        $batch_data['started_at'] = null;
+        $batch_data['completed_at'] = null;
+
+        update_option('canwbe_batch_' . $batch_id, $batch_data);
+        update_option(self::ACTIVE_FLAG_OPTION, 1);
+        wp_schedule_single_event(time() + 5, 'canwbe_process_email_batch', array($batch_id));
+
+        self::log_batch_event($batch_id, 'Batch resumed', array(
+            'pending_emails' => count(array_filter($batch_data['email_queue'], function($email) {
+                return 'pending' === $email['status'];
+            })),
+        ));
+
+        return true;
     }
 
     /**
@@ -1140,6 +1194,33 @@ Batch ID: %s', 'create-a-newsletter-with-the-block-editor'),
     }
 
     /**
+     * AJAX handler for resuming cancelled batches.
+     *
+     * @since 1.17.4
+     *
+     * @return void
+     */
+    public static function ajax_resume_batch() {
+        check_ajax_referer('canwbe_admin', 'nonce');
+
+        if (!current_user_can('manage_options')) {
+            wp_die('Unauthorized');
+        }
+
+        $batch_id = sanitize_text_field($_POST['batch_id']);
+
+        if (self::resume_batch($batch_id)) {
+            wp_send_json_success(array(
+                'message' => __('Batch resumed successfully!', 'create-a-newsletter-with-the-block-editor')
+            ));
+        }
+
+        wp_send_json_error(array(
+            'message' => __('This batch cannot be resumed because it has no pending emails.', 'create-a-newsletter-with-the-block-editor')
+        ));
+    }
+
+    /**
      * AJAX handler for getting batch status
      */
     public static function ajax_get_batch_status() {
@@ -1314,6 +1395,10 @@ Batch ID: %s', 'create-a-newsletter-with-the-block-editor'),
                                             </button>
                                         <?php endif; ?>
 
+                                    <?php elseif ('cancelled' === $batch['status']): ?>
+                                        <button class="button button-primary resume-batch" data-batch-id="<?php echo esc_attr($batch['batch_id']); ?>">
+                                            <?php esc_html_e('Resume', 'create-a-newsletter-with-the-block-editor'); ?>
+                                        </button>
                                     <?php elseif ($batch['can_restart'] && $batch['status'] !== 'completed'): ?>
                                         <button class="button button-primary restart-batch" data-batch-id="<?php echo esc_attr($batch['batch_id']); ?>">
                                             <?php esc_html_e('Restart from Last Sent', 'create-a-newsletter-with-the-block-editor'); ?>
@@ -1386,6 +1471,33 @@ Batch ID: %s', 'create-a-newsletter-with-the-block-editor'),
                         if (response.success) {
                             location.reload();
                         }
+                    });
+                });
+
+                // Resume a cancelled batch from its existing pending queue.
+                $('.resume-batch').on('click', function() {
+                    const batchId = $(this).data('batch-id');
+                    if (!confirm('<?php esc_html_e('Resume this batch from its pending emails?', 'create-a-newsletter-with-the-block-editor'); ?>')) {
+                        return;
+                    }
+
+                    $(this).prop('disabled', true).text('<?php esc_html_e('Resuming...', 'create-a-newsletter-with-the-block-editor'); ?>');
+
+                    $.post(ajaxurl, {
+                        action: 'canwbe_resume_batch',
+                        batch_id: batchId,
+                        nonce: '<?php echo wp_create_nonce('canwbe_admin'); ?>'
+                    }, function(response) {
+                        if (response.success) {
+                            location.reload();
+                            return;
+                        }
+
+                        alert(response.data.message || '<?php esc_html_e('Failed to resume batch. Please check the logs.', 'create-a-newsletter-with-the-block-editor'); ?>');
+                        location.reload();
+                    }).fail(function() {
+                        alert('<?php esc_html_e('Error communicating with server. Please try again.', 'create-a-newsletter-with-the-block-editor'); ?>');
+                        location.reload();
                     });
                 });
 

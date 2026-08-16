@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Create a Newsletter with the Block Editor
  * Description: Creates a newsletter in Substack style using the content editor.
- * Version:     1.10.6
+ * Version:     1.17.5
  * Author: Flavia Bernárdez Rodríguez
  * Author URI: https://flabernardez.com
  * License: GPL v3 or later
@@ -15,7 +15,7 @@ if (!defined('ABSPATH')) {
 }
 
 // Define plugin constants
-define('CANWBE_VERSION', '1.10.6');
+define('CANWBE_VERSION', '1.17.5');
 define('CANWBE_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('CANWBE_PLUGIN_PATH', plugin_dir_path(__FILE__));
 
@@ -26,8 +26,10 @@ require_once CANWBE_PLUGIN_PATH . 'includes/meta-fields.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/admin-columns.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/user-roles.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/email-design.php';
+require_once CANWBE_PLUGIN_PATH . 'includes/email-embeds.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/email-sender.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/email-design-settings.php';
+require_once CANWBE_PLUGIN_PATH . 'includes/newsletter-styles.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/subscriber-catchup.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/pages-manager.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/subscriber-management.php';

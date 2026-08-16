@@ -80,8 +80,25 @@ function canwbe_process_newsletter_sending($post) {
 function canwbe_prepare_email_content($post) {
     $subject = sanitize_text_field($post->post_title);
     $newsletter_excerpt = get_the_excerpt($post->ID);
+
+    // render_block() reads the global post to build the postId block context, and
+    // dynamic blocks such as core/footnotes return nothing without it. Sending runs
+    // from cron, where that global is empty. Assigning through $GLOBALS rather than
+    // `global $post` on purpose: this function's own parameter is named $post.
+    $previous_post   = isset($GLOBALS['post']) ? $GLOBALS['post'] : null;
+    $GLOBALS['post'] = $post;
+
     $newsletter_content = apply_filters('the_content', $post->post_content);
+
+    $GLOBALS['post'] = $previous_post;
+
+    // Must happen before wp_kses_post() below, which strips iframes outright.
+    $newsletter_content = canwbe_convert_embeds_for_email($newsletter_content);
+
     $newsletter_link = get_permalink($post->ID);
+
+    // Resolve the design tokens for this newsletter (theme defaults + overrides).
+    $design = canwbe_get_email_design($post->ID);
 
     // Build message
     $message = '';
@@ -97,6 +114,12 @@ function canwbe_prepare_email_content($post) {
         }
     }
 
+    // The subject alone does not show the title inside the email, so repeat it here.
+    // Styled later, in a pass that runs after the heading styles, so it keeps its own size.
+    if ('hide' !== $design['title_display']) {
+        $message .= '<h1 class="canwbe-newsletter-title">' . esc_html($post->post_title) . '</h1>';
+    }
+
     // Add intro message if provided
     $intro_message = get_post_meta($post->ID, 'canwbe_intro_message', true);
     if (!empty($intro_message)) {
@@ -110,11 +133,12 @@ function canwbe_prepare_email_content($post) {
     $variables = canwbe_get_default_css_variables();
     $message = canwbe_replace_css_variables($message, $variables);
 
-    // Resolve the design tokens for this newsletter (theme defaults + overrides).
-    $design = canwbe_get_email_design($post->ID);
-
     // Keep the original Gutenberg output, but adapt layout blocks for email clients.
     $message = canwbe_prepare_gutenberg_email_layout($message, $design);
+
+    // After the layout pass on purpose: the button must not pick up the text link
+    // styling, and this lands it just above the footer placeholder.
+    $message .= canwbe_get_comment_button_html($newsletter_link, $design);
 
     // Wrap in a centered, width-constrained document.
     $message = canwbe_render_email_document($message, $design);
@@ -232,7 +256,25 @@ function canwbe_prepare_gutenberg_email_layout($html, $design = array()) {
 		canwbe_prepare_email_image_block($figure);
 	}
 
+	// Embed cards are built before wp_kses_post(), which drops the role attribute.
+	foreach ($xpath->query('//table[contains(concat(" ", normalize-space(@class), " "), " canwbe-embed-card ")]') as $card) {
+		$card->setAttribute('role', 'presentation');
+	}
+
+	// Before the text styles run, so the stripped anchors never get link styling.
+	canwbe_prepare_email_footnotes($document, $xpath);
+	canwbe_convert_background_groups_to_email_tables($document, $xpath);
+
+	// Before the text styles, which need to see the size the block asked for.
+	canwbe_apply_block_presentation($document, $xpath);
+
 	canwbe_prepare_email_text_spacing($document, $design);
+
+	// After the text styles, whose declarations these need to override.
+	canwbe_fix_background_box_spacing($document, $xpath, $design);
+	canwbe_style_content_images($document, $xpath, $design);
+	canwbe_style_newsletter_title($document, $xpath, $design);
+
 	canwbe_convert_image_rows_to_email_tables($document, $xpath);
 
 	foreach ($xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " wp-block-columns ")]') as $columns) {
@@ -327,6 +369,318 @@ function canwbe_replace_children_with_email_table($document, $parent, $nodes) {
 }
 
 /**
+ * Turn group blocks that carry a background colour into email-safe tables.
+ *
+ * The colour lives in a `has-{slug}-background-color` class, which is useless
+ * without the theme stylesheet, and Outlook ignores a background on a div. A
+ * single-cell table with `bgcolor` is the combination every client honours.
+ *
+ * @since 1.12.0
+ *
+ * @param DOMDocument $document DOM document.
+ * @param DOMXPath    $xpath    DOM xpath.
+ */
+function canwbe_convert_background_groups_to_email_tables($document, $xpath) {
+    $groups = $xpath->query(
+        '//div[contains(concat(" ", normalize-space(@class), " "), " wp-block-group ")]'
+        . '[contains(concat(" ", normalize-space(@class), " "), " has-background ")]'
+    );
+
+    foreach (iterator_to_array($groups) as $group) {
+        $color = canwbe_get_background_class_color($group->getAttribute('class'));
+
+        if (!$color) {
+            continue;
+        }
+
+        $cell = $document->createElement('td');
+        $cell->setAttribute('bgcolor', $color);
+        $cell->setAttribute('style', sprintf(
+            'background-color:%s;%s',
+            $color,
+            canwbe_get_element_padding_style($group)
+        ));
+
+        // Move the children across before the group is replaced.
+        while ($group->firstChild) {
+            $cell->appendChild($group->firstChild);
+        }
+
+        $row = $document->createElement('tr');
+        $row->appendChild($cell);
+
+        $table = $document->createElement('table');
+        $table->setAttribute('class', 'canwbe-bg-box');
+        $table->setAttribute('role', 'presentation');
+        $table->setAttribute('width', '100%');
+        $table->setAttribute('cellspacing', '0');
+        $table->setAttribute('cellpadding', '0');
+        $table->setAttribute('border', '0');
+        $table->setAttribute('style', 'width:100%;border-collapse:collapse;');
+        $table->appendChild($row);
+
+        $group->parentNode->replaceChild($table, $group);
+    }
+}
+
+/**
+ * Move the trailing paragraph spacing from inside a coloured box onto the box.
+ *
+ * Otherwise the last paragraph adds its bottom margin on top of the cell
+ * padding, leaving more air below the text than above it.
+ *
+ * Must run after canwbe_prepare_email_text_spacing(): canwbe_append_style()
+ * concatenates, so the later declaration is the one that wins.
+ *
+ * @since 1.13.1
+ *
+ * @param DOMDocument $document DOM document.
+ * @param DOMXPath    $xpath    DOM xpath.
+ * @param array       $design   Resolved design tokens.
+ */
+function canwbe_fix_background_box_spacing($document, $xpath, $design) {
+    $spacing = isset($design['paragraph_spacing']) ? (int) $design['paragraph_spacing'] : 20;
+
+    $boxes = $xpath->query('//table[contains(concat(" ", normalize-space(@class), " "), " canwbe-bg-box ")]');
+
+    foreach ($boxes as $box) {
+        canwbe_append_style($box, 'margin:0 0 ' . $spacing . 'px;');
+
+        foreach ($xpath->query('.//td', $box) as $cell) {
+            $last = null;
+
+            foreach ($cell->childNodes as $child) {
+                if ($child instanceof DOMElement) {
+                    $last = $child;
+                }
+            }
+
+            // Any block element carries a bottom margin, not just paragraphs.
+            if ($last) {
+                canwbe_append_style($last, 'margin-bottom:0;');
+            }
+        }
+    }
+}
+
+/**
+ * Round the corners of the images that belong to the newsletter content.
+ *
+ * Embed cards keep the radius their own layout sets, so they are left out.
+ *
+ * @since 1.14.0
+ *
+ * @param DOMDocument $document DOM document.
+ * @param DOMXPath    $xpath    DOM xpath.
+ * @param array       $design   Resolved design tokens.
+ */
+function canwbe_style_content_images($document, $xpath, $design) {
+    $radius = isset($design['image_border_radius']) ? (int) $design['image_border_radius'] : 0;
+
+    if ($radius <= 0) {
+        return;
+    }
+
+    $images = $xpath->query(
+        '//img[not(ancestor::*[contains(concat(" ", normalize-space(@class), " "), " canwbe-embed-card ")])]'
+    );
+
+    foreach ($images as $image) {
+        canwbe_append_style($image, 'border-radius:' . $radius . 'px;');
+    }
+}
+
+/**
+ * Apply the configured size and colour to the newsletter title.
+ *
+ * Must run after canwbe_prepare_email_text_spacing(), which styles every heading:
+ * canwbe_append_style() concatenates, so the later declaration is the one kept.
+ *
+ * @since 1.14.0
+ *
+ * @param DOMDocument $document DOM document.
+ * @param DOMXPath    $xpath    DOM xpath.
+ * @param array       $design   Resolved design tokens.
+ */
+function canwbe_style_newsletter_title($document, $xpath, $design) {
+    $titles = $xpath->query(
+        '//*[contains(concat(" ", normalize-space(@class), " "), " canwbe-newsletter-title ")]'
+    );
+
+    $size  = isset($design['title_size']) ? (int) $design['title_size'] : 32;
+    $color = ! empty($design['title_color']) ? $design['title_color'] : $design['text_color'];
+
+    foreach ($titles as $title) {
+        canwbe_append_style($title, sprintf('font-size:%dpx;color:%s;', $size, $color));
+    }
+}
+
+/**
+ * Resolve the colour behind a `has-{slug}-background-color` class.
+ *
+ * @since 1.12.0
+ *
+ * @param string $class_attribute Class attribute of the element.
+ * @return string Hex colour, or empty string when it cannot be resolved.
+ */
+function canwbe_get_background_class_color($class_attribute) {
+    if (!preg_match('/has-([a-z0-9\-]+)-background-color/i', $class_attribute, $matches)) {
+        return '';
+    }
+
+    $palette = canwbe_get_theme_palette();
+    $slug    = sanitize_key($matches[1]);
+
+    return isset($palette[$slug]) ? $palette[$slug] : '';
+}
+
+/**
+ * Read the padding already present on an element, keeping only absolute values.
+ *
+ * The CSS variables have been resolved to pixels by this point; anything still
+ * unresolved is dropped rather than emitted as invalid CSS.
+ *
+ * @since 1.12.0
+ *
+ * @param DOMElement $element Element to inspect.
+ * @return string Padding declarations, or a sensible default.
+ */
+function canwbe_get_element_padding_style($element) {
+    $style   = $element->getAttribute('style');
+    $padding = '';
+
+    foreach (array('padding-top', 'padding-right', 'padding-bottom', 'padding-left', 'padding') as $property) {
+        if (preg_match('/(?:^|;)\s*' . $property . '\s*:\s*([^;]+)/i', $style, $matches)) {
+            $value = trim($matches[1]);
+
+            if (false === strpos($value, 'var(')) {
+                $padding .= $property . ':' . $value . ';';
+            }
+        }
+    }
+
+    return $padding ? $padding : 'padding:20px;';
+}
+
+/**
+ * Strip the footnote anchors, which cannot work inside an email.
+ *
+ * Both anchors the core block emits are in-page jumps. The reference marker is
+ * unwrapped so the superscript number survives and still ties the note to its
+ * place in the text; the return arrow is dropped entirely, being pure navigation.
+ *
+ * @since 1.11.2
+ *
+ * @param DOMDocument $document DOM document.
+ * @param DOMXPath    $xpath    DOM xpath.
+ */
+function canwbe_prepare_email_footnotes($document, $xpath) {
+    // Reference markers in the body: <sup class="fn"><a href="#id">1</a></sup>.
+    $references = $xpath->query('//sup[contains(concat(" ", normalize-space(@class), " "), " fn ")]//a');
+
+    foreach (iterator_to_array($references) as $anchor) {
+        $anchor->parentNode->replaceChild(
+            $document->createTextNode($anchor->textContent),
+            $anchor
+        );
+    }
+
+    // Return arrows inside the footnote list.
+    $returns = $xpath->query(
+        '//ol[contains(concat(" ", normalize-space(@class), " "), " wp-block-footnotes ")]//a[starts-with(@href, "#")]'
+    );
+
+    foreach (iterator_to_array($returns) as $anchor) {
+        $anchor->parentNode->removeChild($anchor);
+    }
+}
+
+/**
+ * Whether an element already declares its own font size.
+ *
+ * @since 1.16.0
+ *
+ * @param DOMElement $element Element to inspect.
+ * @return bool
+ */
+function canwbe_has_own_font_size($element) {
+    return (bool) preg_match('/(?:^|;)\s*font-size\s*:/i', $element->getAttribute('style'));
+}
+
+/**
+ * Drop the font-size declaration from a style string.
+ *
+ * @since 1.16.0
+ *
+ * @param string $style Style declarations.
+ * @return string Same declarations without font-size.
+ */
+function canwbe_style_without_font_size($style) {
+    return preg_replace('/font-size\s*:[^;]+;\s*/i', '', $style);
+}
+
+/**
+ * Turn the block presentation classes into inline styles.
+ *
+ * Gutenberg expresses alignment and preset font sizes as CSS classes, which mean
+ * nothing in an email because the theme stylesheet is not there.
+ *
+ * @since 1.16.0
+ *
+ * @param DOMDocument $document DOM document.
+ * @param DOMXPath    $xpath    DOM xpath.
+ */
+function canwbe_apply_block_presentation($document, $xpath) {
+    $font_sizes = function_exists('canwbe_get_theme_font_sizes') ? canwbe_get_theme_font_sizes() : array();
+
+    $elements = $xpath->query('//p[@class] | //h1[@class] | //h2[@class] | //h3[@class] | //h4[@class] | //h5[@class] | //h6[@class]');
+
+    foreach ($elements as $element) {
+        if (canwbe_is_inside_embed_card($element)) {
+            continue;
+        }
+
+        $class = $element->getAttribute('class');
+
+        if (preg_match('/has-text-align-(center|right|left)/', $class, $matches)) {
+            canwbe_append_style($element, 'text-align:' . $matches[1] . ';');
+            // Outlook's Word engine is unreliable with text-align on a block, but it
+            // always honours the align attribute.
+            $element->setAttribute('align', $matches[1]);
+        }
+
+        if (preg_match('/has-([a-z0-9\-]+)-font-size/', $class, $matches)) {
+            $slug = sanitize_key($matches[1]);
+
+            if (isset($font_sizes[$slug])) {
+                canwbe_append_style($element, 'font-size:' . (int) $font_sizes[$slug] . 'px;');
+            }
+        }
+    }
+}
+
+/**
+ * Whether an element belongs to an embed card.
+ *
+ * Cards ship their own complete styling, so the generic text rules must leave
+ * them alone or they would overwrite their sizes and colours.
+ *
+ * @since 1.14.0
+ *
+ * @param DOMNode $element Element to inspect.
+ * @return bool True when the element sits inside a card.
+ */
+function canwbe_is_inside_embed_card($element) {
+    for ($node = $element; $node instanceof DOMElement; $node = $node->parentNode) {
+        if (false !== strpos(' ' . $node->getAttribute('class') . ' ', ' canwbe-embed-card ')) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
  * Apply the design tokens to text elements.
  *
  * Email clients ignore most stylesheet rules, so typography, spacing and colors
@@ -348,11 +702,24 @@ function canwbe_prepare_email_text_spacing($document, $design) {
 	);
 
 	foreach ($document->getElementsByTagName('p') as $paragraph) {
-		canwbe_append_style($paragraph, 'margin:0 0 ' . (int) $design['paragraph_spacing'] . 'px;' . $body_style);
+		if (canwbe_is_inside_embed_card($paragraph)) {
+			continue;
+		}
+
+		// Keep the size the block asked for; appending ours would override it.
+		$style = canwbe_has_own_font_size($paragraph)
+			? canwbe_style_without_font_size($body_style)
+			: $body_style;
+
+		canwbe_append_style($paragraph, 'margin:0 0 ' . (int) $design['paragraph_spacing'] . 'px;' . $style);
 	}
 
 	foreach (array('li', 'td') as $tag) {
 		foreach ($document->getElementsByTagName($tag) as $element) {
+			if (canwbe_is_inside_embed_card($element)) {
+				continue;
+			}
+
 			canwbe_append_style($element, $body_style);
 		}
 	}
@@ -368,23 +735,52 @@ function canwbe_prepare_email_text_spacing($document, $design) {
 
 	foreach ($heading_sizes as $tag => $size) {
 		foreach ($document->getElementsByTagName($tag) as $heading) {
-			canwbe_append_style(
-				$heading,
-				sprintf(
-					'margin:%dpx 0 %dpx;font-family:%s;font-size:%dpx;line-height:%s;color:%s;',
-					(int) $design['heading_spacing'],
-					(int) round($design['heading_spacing'] / 3),
-					$design['heading_font_family'],
-					$size,
-					$design['heading_line_height'],
-					$design['text_color']
-				)
+			if (canwbe_is_inside_embed_card($heading)) {
+				continue;
+			}
+
+			$heading_style = sprintf(
+				'margin:%dpx 0 %dpx;font-family:%s;font-size:%dpx;line-height:%s;color:%s;',
+				(int) $design['heading_spacing'],
+				(int) round($design['heading_spacing'] / 3),
+				$design['heading_font_family'],
+				$size,
+				$design['heading_line_height'],
+				$design['text_color']
 			);
+
+			if (canwbe_has_own_font_size($heading)) {
+				$heading_style = canwbe_style_without_font_size($heading_style);
+			}
+
+			canwbe_append_style($heading, $heading_style);
 		}
 	}
 
+	// Captions before links, so a link inside a caption inherits the smaller size.
+	$caption_style = canwbe_get_caption_style_css($design);
+
+	foreach ($document->getElementsByTagName('figcaption') as $caption) {
+		canwbe_append_style($caption, $caption_style);
+	}
+
+	$link_style = canwbe_get_link_style_css($design);
+
 	foreach ($document->getElementsByTagName('a') as $link) {
-		canwbe_append_style($link, 'color:' . $design['link_color'] . ';');
+		// An anchor wrapping an image, or one inside a card, is not a text link: the
+		// bold, the underline and the background belong to words, not to a picture.
+		if ($link->getElementsByTagName('img')->length
+			|| $link->getElementsByTagName('table')->length
+			|| canwbe_is_inside_embed_card($link)) {
+			// Skipping the inline style is not enough: the document stylesheet has a
+			// global `a` rule that would still reach it. The class is what lets the
+			// reset in canwbe_render_email_document() cancel it.
+			$classes = trim($link->getAttribute('class') . ' canwbe-media-link');
+			$link->setAttribute('class', $classes);
+			continue;
+		}
+
+		canwbe_append_style($link, $link_style);
 	}
 }
 
@@ -489,6 +885,54 @@ function canwbe_dom_inner_html($element) {
     }
 
     return $html;
+}
+
+/**
+ * Build the button that invites the reader to comment on the web.
+ *
+ * Rendered as a table with bgcolor, which is the combination every mail client
+ * honours for buttons.
+ *
+ * @since 1.15.0
+ *
+ * @param string $permalink Newsletter permalink.
+ * @param array  $design    Resolved design tokens.
+ * @return string Button HTML, empty when the option is off.
+ */
+function canwbe_get_comment_button_html($permalink, $design) {
+    if ('yes' !== get_option('canwbe_comment_button_enabled', 'yes')) {
+        return '';
+    }
+
+    $label = get_option(
+        'canwbe_comment_button_text',
+        __('apoya con tu comentario', 'create-a-newsletter-with-the-block-editor')
+    );
+
+    if ('' === trim($label)) {
+        return '';
+    }
+
+    $background = ! empty($design['link_underline_color'])
+        ? $design['link_underline_color']
+        : $design['link_color'];
+
+    return sprintf(
+        '<table class="canwbe-button" role="presentation" width="100%%" cellspacing="0" cellpadding="0" border="0" style="width:100%%;border-collapse:collapse;margin:%dpx 0 0;">'
+        . '<tr><td align="center" style="padding:0;">'
+        . '<table role="presentation" cellspacing="0" cellpadding="0" border="0" style="border-collapse:separate;">'
+        . '<tr><td bgcolor="%s" align="center" style="background-color:%s;border-radius:6px;padding:14px 28px;">'
+        . '<a href="%s" style="display:inline-block;font-family:%s;font-size:%dpx;font-weight:bold;color:#ffffff;text-decoration:none;">%s</a>'
+        . '</td></tr></table>'
+        . '</td></tr></table>',
+        (int) $design['heading_spacing'],
+        esc_attr($background),
+        esc_attr($background),
+        esc_url($permalink . '#reply-title'),
+        esc_attr($design['font_family']),
+        (int) $design['font_size'],
+        esc_html($label)
+    );
 }
 
 /**

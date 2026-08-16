@@ -45,8 +45,128 @@ function canwbe_generate_unsubscribe_token($user_id) {
 
 /**
  * Get default CSS variables for newsletters
+ *
+ * The theme palette is read first so any preset colour resolves on any site;
+ * the hardcoded list below only fills the gaps.
  */
 function canwbe_get_default_css_variables() {
+    $presets = array();
+
+    if (function_exists('canwbe_get_theme_palette')) {
+        foreach (canwbe_get_theme_palette() as $slug => $hex) {
+            $presets['--wp--preset--color--' . $slug] = $hex;
+        }
+    }
+
+    foreach (canwbe_get_theme_spacing_sizes() as $slug => $size) {
+        $presets['--wp--preset--spacing--' . $slug] = $size;
+    }
+
+    foreach (canwbe_get_theme_font_sizes() as $slug => $size) {
+        $presets['--wp--preset--font-size--' . $slug] = $size . 'px';
+    }
+
+    return array_merge(canwbe_get_fallback_css_variables(), $presets);
+}
+
+/**
+ * Get the theme font size presets, normalized to pixels.
+ *
+ * theme.json expresses these in rem, and with fluid typography they arrive as
+ * clamp(); neither survives in an email client.
+ *
+ * @return array Font sizes in pixels, keyed by slug, e.g. array('x-large' => 28).
+ */
+function canwbe_get_theme_font_sizes() {
+    if (!function_exists('wp_get_global_settings') || !function_exists('canwbe_css_length_to_px')) {
+        return array();
+    }
+
+    $sizes = wp_get_global_settings(array('typography', 'fontSizes'));
+
+    // Grouped by origin unless the array is already flat.
+    if (isset($sizes['theme']) || isset($sizes['default']) || isset($sizes['custom'])) {
+        $merged = array();
+        foreach (array('default', 'theme', 'custom') as $origin) {
+            if (!empty($sizes[$origin]) && is_array($sizes[$origin])) {
+                $merged = array_merge($merged, $sizes[$origin]);
+            }
+        }
+        $sizes = $merged;
+    }
+
+    if (!is_array($sizes)) {
+        return array();
+    }
+
+    $presets = array();
+
+    foreach ($sizes as $size) {
+        if (empty($size['slug']) || !isset($size['size'])) {
+            continue;
+        }
+
+        $pixels = canwbe_css_length_to_px($size['size'], 0);
+
+        if ($pixels > 0) {
+            $presets[sanitize_key($size['slug'])] = $pixels;
+        }
+    }
+
+    return $presets;
+}
+
+/**
+ * Get the theme spacing presets, normalized to pixels.
+ *
+ * theme.json often expresses these with clamp() or min(), which no email client
+ * understands, so they are resolved to absolute values here.
+ *
+ * @return array Spacing sizes keyed by slug, e.g. array('20' => '10px').
+ */
+function canwbe_get_theme_spacing_sizes() {
+    if (!function_exists('wp_get_global_settings') || !function_exists('canwbe_css_length_to_px')) {
+        return array();
+    }
+
+    $sizes = wp_get_global_settings(array('spacing', 'spacingSizes'));
+
+    // The presets are grouped by origin unless the array is already flat.
+    if (isset($sizes['theme']) || isset($sizes['default']) || isset($sizes['custom'])) {
+        $merged = array();
+        foreach (array('default', 'theme', 'custom') as $origin) {
+            if (!empty($sizes[$origin]) && is_array($sizes[$origin])) {
+                $merged = array_merge($merged, $sizes[$origin]);
+            }
+        }
+        $sizes = $merged;
+    }
+
+    if (!is_array($sizes)) {
+        return array();
+    }
+
+    $presets = array();
+
+    foreach ($sizes as $size) {
+        if (empty($size['slug']) || !isset($size['size'])) {
+            continue;
+        }
+
+        $pixels = canwbe_css_length_to_px($size['size'], 0);
+
+        if ($pixels > 0) {
+            $presets[sanitize_key($size['slug'])] = $pixels . 'px';
+        }
+    }
+
+    return $presets;
+}
+
+/**
+ * Static fallback variables, used when the theme does not define an equivalent.
+ */
+function canwbe_get_fallback_css_variables() {
     return array(
         '--wp--style--global--content-size' => '650px',
         '--wp--preset--color--contrast' => '#403e56',

@@ -1,6 +1,6 @@
 import { Fragment, useState, useEffect } from '@wordpress/element';
 import { PluginDocumentSettingPanel } from '@wordpress/edit-post';
-import { TextareaControl, TextControl, FormTokenField, SelectControl, Button, ExternalLink } from '@wordpress/components';
+import { TextareaControl, TextControl, FormTokenField, SelectControl, Button, ExternalLink, ColorPalette, BaseControl } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
 import { useEntityProp } from '@wordpress/core-data';
 import { __ } from '@wordpress/i18n';
@@ -91,6 +91,46 @@ const NewsletterMetaFields = () => {
         />
     );
 
+    // Theme palette, so colours match the site and can still be overridden freely.
+    const palette = design.palette || [];
+
+    // A stored colour can be a palette slug; ColorPalette needs the actual colour.
+    const resolveColor = (value) => {
+        if (!value) {
+            return undefined;
+        }
+        const preset = palette.find((color) => color.slug === value);
+        return preset ? preset.color : value;
+    };
+
+    const designColorField = (key, label) => (
+        <BaseControl
+            id={`canwbe-${key}`}
+            label={label}
+            help={__('Leave it unset to use the global design.', 'create-a-newsletter-with-the-block-editor')}
+        >
+            <ColorPalette
+                colors={palette}
+                value={resolveColor(emailDesign?.[key])}
+                onChange={(value) => updateDesign(key, value ?? '')}
+                clearable
+                enableAlpha={false}
+            />
+        </BaseControl>
+    );
+
+    const designSelectField = (key, label, options) => (
+        <SelectControl
+            label={label}
+            value={emailDesign?.[key] ?? ''}
+            options={[
+                { value: '', label: __('Use the global design', 'create-a-newsletter-with-the-block-editor') },
+                ...options,
+            ]}
+            onChange={(value) => updateDesign(key, value)}
+        />
+    );
+
     return (
         <Fragment>
         <PluginDocumentSettingPanel
@@ -171,6 +211,33 @@ const NewsletterMetaFields = () => {
                     {__('Reset to the global design', 'create-a-newsletter-with-the-block-editor')}
                 </Button>
             )}
+        </PluginDocumentSettingPanel>
+
+        <PluginDocumentSettingPanel
+            name="canwbe-links-panel"
+            title={__('Link style (web and email)', 'create-a-newsletter-with-the-block-editor')}
+            className="canwbe-links-panel"
+            initialOpen={false}
+        >
+            <p>
+                {__('These styles apply both to the web view and to the email that is sent.', 'create-a-newsletter-with-the-block-editor')}
+            </p>
+
+            {designColorField('link_color', __('Link color', 'create-a-newsletter-with-the-block-editor'))}
+
+            {designSelectField('link_font_weight', __('Font weight', 'create-a-newsletter-with-the-block-editor'), [
+                { value: 'normal', label: __('Normal', 'create-a-newsletter-with-the-block-editor') },
+                { value: 'bold', label: __('Bold', 'create-a-newsletter-with-the-block-editor') },
+            ])}
+
+            {designSelectField('link_text_decoration', __('Underline', 'create-a-newsletter-with-the-block-editor'), [
+                { value: 'none', label: __('No underline', 'create-a-newsletter-with-the-block-editor') },
+                { value: 'underline', label: __('Standard underline', 'create-a-newsletter-with-the-block-editor') },
+            ])}
+
+            {designNumberField('link_underline_width', __('Bottom line thickness (px)', 'create-a-newsletter-with-the-block-editor'))}
+            {designColorField('link_underline_color', __('Bottom line color', 'create-a-newsletter-with-the-block-editor'))}
+            {designColorField('link_background_color', __('Background color', 'create-a-newsletter-with-the-block-editor'))}
         </PluginDocumentSettingPanel>
         </Fragment>
     );

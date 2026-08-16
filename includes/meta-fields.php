@@ -218,6 +218,14 @@ function canwbe_enqueue_editor_assets() {
                 ),
                 'defaults' => canwbe_get_theme_design_defaults(),
                 'settingsUrl' => admin_url('edit.php?post_type=newsletter&page=canwbe-email-design'),
+                // Theme palette, shown as swatches in the colour controls.
+                'palette'  => array_map(
+                    function ($slug, $hex) {
+                        return array('name' => $slug, 'slug' => $slug, 'color' => $hex);
+                    },
+                    array_keys(canwbe_get_theme_palette()),
+                    canwbe_get_theme_palette()
+                ),
             ),
         )
     );

@@ -125,6 +125,26 @@ class CANWBE_Batch_Config {
             'sanitize_callback' => 'sanitize_text_field'
         ));
 
+        // Sender address. Empty means "do not override the SMTP plugin".
+        register_setting('canwbe_email_settings', 'canwbe_from_email', array(
+            'type' => 'string',
+            'default' => '',
+            'sanitize_callback' => array(__CLASS__, 'sanitize_from_email')
+        ));
+
+        // Comment button settings
+        register_setting('canwbe_email_settings', 'canwbe_comment_button_enabled', array(
+            'type' => 'string',
+            'default' => 'yes',
+            'sanitize_callback' => array(__CLASS__, 'sanitize_checkbox')
+        ));
+
+        register_setting('canwbe_email_settings', 'canwbe_comment_button_text', array(
+            'type' => 'string',
+            'default' => __('apoya con tu comentario', 'create-a-newsletter-with-the-block-editor'),
+            'sanitize_callback' => 'sanitize_text_field'
+        ));
+
         // New subscribers catch-up
         register_setting('canwbe_email_settings', 'canwbe_catchup_hours', array(
             'type' => 'integer',
@@ -169,6 +189,23 @@ class CANWBE_Batch_Config {
     /**
      * Sanitize checkbox values
      */
+    /**
+     * Sanitize the sender address.
+     *
+     * Anything that is not a valid address becomes empty, which means "leave the
+     * SMTP plugin alone" rather than sending from something broken.
+     *
+     * @since 1.17.0
+     *
+     * @param string $value Raw value.
+     * @return string Valid address, or empty string.
+     */
+    public static function sanitize_from_email($value) {
+        $value = sanitize_email(trim((string) $value));
+
+        return is_email($value) ? $value : '';
+    }
+
     public static function sanitize_checkbox($value) {
         return ($value === 'yes') ? 'yes' : 'no';
     }
@@ -189,6 +226,12 @@ class CANWBE_Batch_Config {
             // Web view settings
             update_option('canwbe_web_view_enabled', self::sanitize_checkbox($_POST['canwbe_web_view_enabled']));
             update_option('canwbe_web_view_text', sanitize_text_field($_POST['canwbe_web_view_text']));
+
+            update_option('canwbe_from_email', self::sanitize_from_email($_POST['canwbe_from_email'] ?? ''));
+
+            // Comment button settings. An unchecked box is absent from $_POST.
+            update_option('canwbe_comment_button_enabled', self::sanitize_checkbox($_POST['canwbe_comment_button_enabled'] ?? ''));
+            update_option('canwbe_comment_button_text', sanitize_text_field($_POST['canwbe_comment_button_text'] ?? ''));
 
             // New subscribers catch-up
             update_option('canwbe_catchup_hours', self::sanitize_catchup_hours($_POST['canwbe_catchup_hours']));
@@ -313,6 +356,72 @@ class CANWBE_Batch_Config {
                 </div>
 
                 <div class="card">
+                    <h2><?php esc_html_e('Sender Address', 'create-a-newsletter-with-the-block-editor'); ?></h2>
+
+                    <table class="form-table">
+                        <tr>
+                            <th scope="row">
+                                <label for="canwbe_from_email"><?php esc_html_e('Send newsletters from', 'create-a-newsletter-with-the-block-editor'); ?></label>
+                            </th>
+                            <td>
+                                <input type="email"
+                                       id="canwbe_from_email"
+                                       name="canwbe_from_email"
+                                       value="<?php echo esc_attr(get_option('canwbe_from_email', '')); ?>"
+                                       class="regular-text"
+                                       placeholder="<?php esc_attr_e('Leave empty to use your SMTP plugin settings', 'create-a-newsletter-with-the-block-editor'); ?>" />
+                                <p class="description">
+                                    <?php esc_html_e('Leave this empty and newsletters will be sent from whatever address your SMTP plugin has verified with its provider, which is almost always what you want. Fill it in only to override that address.', 'create-a-newsletter-with-the-block-editor'); ?>
+                                </p>
+                            </td>
+                        </tr>
+
+                        <tr>
+                            <th scope="row"><?php esc_html_e('Sender avatar', 'create-a-newsletter-with-the-block-editor'); ?></th>
+                            <td>
+                                <p class="description">
+                                    <?php esc_html_e('The picture shown next to your name in an inbox cannot be set from here: no email standard carries it, so the recipient\'s mail client decides what to show. The only way to control it is BIMI, which needs DMARC at p=quarantine or p=reject, your logo as an SVG Tiny-PS, a TXT record at default._bimi.yourdomain.com, and a paid VMC or CMC certificate for Gmail and Apple Mail to display it.', 'create-a-newsletter-with-the-block-editor'); ?>
+                                </p>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+
+                <div class="card">
+                    <h2><?php esc_html_e('Comment Button', 'create-a-newsletter-with-the-block-editor'); ?></h2>
+                    <p><?php esc_html_e('A button at the end of the email that takes readers to the comments on your site.', 'create-a-newsletter-with-the-block-editor'); ?></p>
+
+                    <table class="form-table">
+                        <tr>
+                            <th scope="row"><?php esc_html_e('Enable Comment Button', 'create-a-newsletter-with-the-block-editor'); ?></th>
+                            <td>
+                                <label>
+                                    <input type="checkbox" name="canwbe_comment_button_enabled" value="yes"
+                                        <?php checked(get_option('canwbe_comment_button_enabled', 'yes'), 'yes'); ?> />
+                                    <?php esc_html_e('Show the comment button at the end of newsletter emails', 'create-a-newsletter-with-the-block-editor'); ?>
+                                </label>
+                            </td>
+                        </tr>
+
+                        <tr>
+                            <th scope="row">
+                                <label for="canwbe_comment_button_text"><?php esc_html_e('Button Text', 'create-a-newsletter-with-the-block-editor'); ?></label>
+                            </th>
+                            <td>
+                                <input type="text"
+                                       id="canwbe_comment_button_text"
+                                       name="canwbe_comment_button_text"
+                                       value="<?php echo esc_attr(get_option('canwbe_comment_button_text', __('apoya con tu comentario', 'create-a-newsletter-with-the-block-editor'))); ?>"
+                                       class="regular-text" />
+                                <p class="description">
+                                    <?php esc_html_e('The button links to the comments section of the newsletter on your site.', 'create-a-newsletter-with-the-block-editor'); ?>
+                                </p>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+
+                <div class="card">
                     <h2><?php esc_html_e('New Subscribers', 'create-a-newsletter-with-the-block-editor'); ?></h2>
 
                     <table class="form-table">
@@ -408,7 +517,7 @@ class CANWBE_Batch_Config {
                                 $last_external = get_option('canwbe_last_external_cron', 0);
                                 if ($last_external > 0):
                                     $time_ago = human_time_diff($last_external, time());
-                                    $is_recent = (time() - $last_external) < 600;
+                                    $is_recent = (time() - $last_external) < 120;
                                 ?>
                                     <?php if ($is_recent): ?>
                                         <span style="color: #00a32a;">&#10003;
@@ -420,13 +529,35 @@ class CANWBE_Batch_Config {
                                     <?php else: ?>
                                         <span style="color: #dba617;">&#9888;
                                         <?php printf(
-                                            esc_html__('Last hit: %s ago (may be stale)', 'create-a-newsletter-with-the-block-editor'),
+                                            esc_html__('Last hit: %s ago', 'create-a-newsletter-with-the-block-editor'),
                                             esc_html($time_ago)
                                         ); ?>
                                         </span>
+                                        <p class="description" style="margin: 4px 0 0;">
+                                            <?php esc_html_e('The queue is processed only when this endpoint is called, and it is expected every minute. Check the interval of the cron job in cPanel: it should be * * * * *.', 'create-a-newsletter-with-the-block-editor'); ?>
+                                        </p>
                                     <?php endif; ?>
                                 <?php else: ?>
                                     <span style="color: #d63638;">&#10007; <?php esc_html_e('Never triggered. Configure the cron job below.', 'create-a-newsletter-with-the-block-editor'); ?></span>
+                                <?php endif; ?>
+
+                                <?php
+                                // A cron job calling with an outdated token is rejected before
+                                // the timestamp above is written, so without this it looks
+                                // identical to having no cron job at all.
+                                $last_rejected = (int) get_option('canwbe_last_cron_rejected', 0);
+                                $rejected_count = (int) get_option('canwbe_cron_rejected_count', 0);
+
+                                if ($last_rejected > $last_external):
+                                ?>
+                                    <p style="color: #d63638; margin: 8px 0 0;">
+                                        <strong><?php esc_html_e('The cron job is reaching the site but the token is wrong.', 'create-a-newsletter-with-the-block-editor'); ?></strong><br>
+                                        <?php printf(
+                                            esc_html__('Last rejected attempt: %1$s ago (%2$d rejected in a row). Update your cPanel cron job with the URL shown below.', 'create-a-newsletter-with-the-block-editor'),
+                                            esc_html(human_time_diff($last_rejected, time())),
+                                            $rejected_count
+                                        ); ?>
+                                    </p>
                                 <?php endif; ?>
                             </td>
                         </tr>
@@ -515,8 +646,8 @@ class CANWBE_Batch_Config {
                             </button>
                         </div>
 
-                        <h3><?php esc_html_e('Step 2: Add cPanel Cron Job (every 5 minutes)', 'create-a-newsletter-with-the-block-editor'); ?></h3>
-                        <p><?php esc_html_e('In cPanel, go to Cron Jobs and add this command to run every 5 minutes:', 'create-a-newsletter-with-the-block-editor'); ?></p>
+                        <h3><?php esc_html_e('Step 2: Add cPanel Cron Job (every minute)', 'create-a-newsletter-with-the-block-editor'); ?></h3>
+                        <p><?php esc_html_e('In cPanel, go to Cron Jobs and add this command to run every minute:', 'create-a-newsletter-with-the-block-editor'); ?></p>
 
                         <?php
                         $cron_url = home_url('/?canwbe_cron=1&token=' . $cron_token);
