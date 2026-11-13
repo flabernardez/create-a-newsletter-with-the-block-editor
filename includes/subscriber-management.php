@@ -49,7 +49,12 @@ function canwbe_subscribers_admin_page() {
 
     ?>
     <div class="wrap">
-        <h1><?php esc_html_e('Newsletter Subscribers', 'create-a-newsletter-with-the-block-editor'); ?></h1>
+        <h1 class="wp-heading-inline"><?php esc_html_e('Newsletter Subscribers', 'create-a-newsletter-with-the-block-editor'); ?></h1>
+        <a href="<?php echo esc_url(wp_nonce_url(admin_url('admin.php?action=export_subscribers'), 'canwbe_export_subscribers', 'nonce')); ?>"
+           class="page-title-action" style="float: right;">
+            <?php esc_html_e('Export to CSV', 'create-a-newsletter-with-the-block-editor'); ?>
+        </a>
+        <hr class="wp-header-end">
 
         <div class="notice notice-info">
             <p>
@@ -319,6 +324,8 @@ function canwbe_get_all_subscribers() {
 
 /**
  * Export subscribers to CSV
+ *
+ * Includes user data, subscription dates and all plugin meta (tokens excluded).
  */
 function canwbe_export_subscribers_csv() {
     if (!current_user_can('manage_options')) {
@@ -327,42 +334,93 @@ function canwbe_export_subscribers_csv() {
 
     $subscribers = canwbe_get_all_subscribers();
 
-    $filename = 'newsletter-subscribers-' . date('Y-m-d') . '.csv';
+    $filename = 'newsletter-subscribers-' . wp_date('Y-m-d') . '.csv';
 
-    header('Content-Type: text/csv');
+    nocache_headers();
+    header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="' . $filename . '"');
-    header('Pragma: no-cache');
-    header('Expires: 0');
 
     $output = fopen('php://output', 'w');
 
-    // CSV headers
+    // UTF-8 BOM so spreadsheet apps detect accents correctly.
+    fwrite($output, "\xEF\xBB\xBF");
+
     fputcsv($output, array(
         'ID',
         'Email',
         'Display Name',
+        'First Name',
+        'Last Name',
+        'Username',
         'Registered Date',
+        'Subscription Date',
+        'Email Confirmed',
+        'Confirmation Expires',
+        'Newsletters Received',
+        'Last Newsletter Received',
+        'Last Newsletter',
         'Last Login',
-        'Has Token'
+        'Has Unsubscribe Token',
+        'Migrated',
     ));
 
     foreach ($subscribers as $subscriber) {
-        $has_token = get_user_meta($subscriber->ID, 'canwbe_unsubscribe_token', true) ? 'Yes' : 'No';
-        $last_login = get_user_meta($subscriber->ID, 'last_login', true);
-        $last_login = $last_login ? date('Y-m-d H:i:s', $last_login) : 'Never';
+        $id = $subscriber->ID;
 
-        fputcsv($output, array(
-            $subscriber->ID,
+        $confirmed = get_user_meta($id, 'canwbe_email_confirmed', true);
+        // Users created before double opt-in have no meta: treat as confirmed.
+        $confirmed = ('0' === $confirmed) ? 'No' : 'Yes';
+
+        $confirmation_expires = get_user_meta($id, 'canwbe_confirmation_expires', true);
+        if ($confirmation_expires && is_numeric($confirmation_expires)) {
+            $confirmation_expires = wp_date('Y-m-d H:i:s', (int) $confirmation_expires);
+        }
+
+        $last_newsletter_id = (int) get_user_meta($id, '_last_newsletter_id', true);
+        $last_newsletter = $last_newsletter_id ? get_the_title($last_newsletter_id) : '';
+
+        $last_login = get_user_meta($id, 'last_login', true);
+        $last_login = $last_login ? wp_date('Y-m-d H:i:s', (int) $last_login) : '';
+
+        $row = array(
+            $id,
             $subscriber->user_email,
             $subscriber->display_name,
-            $subscriber->user_registered,
+            $subscriber->first_name,
+            $subscriber->last_name,
+            $subscriber->user_login,
+            get_date_from_gmt($subscriber->user_registered),
+            get_user_meta($id, 'canwbe_privacy_accepted', true),
+            $confirmed,
+            $confirmation_expires,
+            (int) get_user_meta($id, '_newsletters_received_count', true),
+            get_user_meta($id, '_last_newsletter_received', true),
+            $last_newsletter,
             $last_login,
-            $has_token
-        ));
+            get_user_meta($id, 'canwbe_unsubscribe_token', true) ? 'Yes' : 'No',
+            get_user_meta($id, '_migrated_from_suscriptor_boletin', true) ? 'Yes' : 'No',
+        );
+
+        fputcsv($output, array_map('canwbe_csv_safe_value', $row));
     }
 
     fclose($output);
     exit;
+}
+
+/**
+ * Prevents CSV formula injection in spreadsheet apps.
+ *
+ * @since 1.18.0
+ *
+ * @param mixed $value Cell value.
+ * @return mixed Escaped value.
+ */
+function canwbe_csv_safe_value($value) {
+    if (is_string($value) && '' !== $value && in_array($value[0], array('=', '+', '-', '@'), true)) {
+        return "'" . $value;
+    }
+    return $value;
 }
 
 /**
