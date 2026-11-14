@@ -129,6 +129,8 @@ add_action('template_redirect', 'canwbe_handle_unsubscribe_request');
  * Handle email login and redirect to subscriber dashboard
  */
 function canwbe_handle_email_login() {
+    canwbe_maybe_recover_fragment_params('canwbe_login');
+
     if (isset($_GET['canwbe_login']) && isset($_GET['user_id']) && isset($_GET['token'])) {
         $user_id = intval($_GET['user_id']);
         $token = sanitize_text_field($_GET['token']);
@@ -156,6 +158,8 @@ add_action('template_redirect', 'canwbe_handle_email_login');
  * Handle email confirmation for double opt-in
  */
 function canwbe_handle_email_confirmation() {
+	canwbe_maybe_recover_fragment_params( 'canwbe_confirm' );
+
 	if ( ! isset( $_GET['canwbe_confirm'], $_GET['user_id'], $_GET['token'] ) ) {
 		return;
 	}
@@ -200,3 +204,46 @@ function canwbe_handle_email_confirmation() {
 	);
 }
 add_action( 'template_redirect', 'canwbe_handle_email_confirmation' );
+
+/**
+ * Rescues email links whose ampersands arrived as `&#038;`.
+ *
+ * Emails sent before 1.18.2 escaped their links with esc_url(), and link
+ * trackers pass that through verbatim, so `user_id` and `token` end up in the
+ * URL fragment, which the browser never sends. Only the browser can read the
+ * fragment, so a minimal page moves those values back into the query string.
+ *
+ * @since 1.18.2
+ *
+ * @param string $flag Query parameter that identifies the link type.
+ */
+function canwbe_maybe_recover_fragment_params( $flag ) {
+	if ( ! isset( $_GET[ $flag ] ) || isset( $_GET['user_id'] ) ) {
+		return;
+	}
+
+	nocache_headers();
+	?>
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<script>
+( function () {
+	var hash = window.location.hash;
+	if ( hash.indexOf( 'user_id=' ) === -1 ) {
+		return;
+	}
+	var params = hash.replace( /^#/, '&' ).replace( /&?#038;|&amp;/g, '&' ).replace( /^&?038;/, '&' );
+	window.location.replace( window.location.pathname + window.location.search + params );
+} )();
+</script>
+</head>
+<body>
+<p><?php esc_html_e( 'Invalid link.', 'create-a-newsletter-with-the-block-editor' ); ?></p>
+</body>
+</html>
+	<?php
+	exit;
+}

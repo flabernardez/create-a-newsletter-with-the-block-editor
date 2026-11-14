@@ -13,6 +13,56 @@ if (!defined('ABSPATH')) {
 }
 
 /**
+ * Gets the newsletter meta keys edited from the plugin's own editor panel.
+ *
+ * @since 1.20.1
+ *
+ * @return array Meta keys.
+ */
+function canwbe_get_panel_meta_keys() {
+    return array(
+        'canwbe_intro_message',
+        'canwbe_unsubscribe_message',
+        'canwbe_recipient_roles',
+        CANWBE_DESIGN_META,
+    );
+}
+
+/**
+ * Keeps the panel meta out of the classic Custom Fields box.
+ *
+ * With Custom Fields enabled, the block editor submits that box right after the
+ * REST save, carrying the values loaded with the page, so a field cleared in
+ * the panel came straight back. Protected meta is neither listed nor saved there.
+ *
+ * @since 1.20.1
+ *
+ * @param bool   $protected Whether the key is protected.
+ * @param string $meta_key  Meta key.
+ * @return bool
+ */
+function canwbe_protect_panel_meta($protected, $meta_key) {
+    return in_array($meta_key, canwbe_get_panel_meta_keys(), true) ? true : $protected;
+}
+add_filter('is_protected_meta', 'canwbe_protect_panel_meta', 10, 2);
+
+/**
+ * Lets editors change the panel meta through the REST API.
+ *
+ * Needed explicitly: protected meta without an auth callback is read-only.
+ *
+ * @since 1.20.1
+ *
+ * @param bool   $allowed  Whether the user can edit the meta.
+ * @param string $meta_key Meta key.
+ * @param int    $post_id  Post ID.
+ * @return bool
+ */
+function canwbe_can_edit_panel_meta($allowed, $meta_key, $post_id) {
+    return current_user_can('edit_post', $post_id);
+}
+
+/**
  * Register meta fields for 'newsletter'
  */
 function canwbe_register_newsletter_meta() {
@@ -24,6 +74,7 @@ function canwbe_register_newsletter_meta() {
             'type'              => 'string',
             'single'            => true,
             'sanitize_callback' => 'sanitize_textarea_field',
+            'auth_callback'     => 'canwbe_can_edit_panel_meta',
             'show_in_rest'      => true,
             'default'           => '',
         )
@@ -37,6 +88,7 @@ function canwbe_register_newsletter_meta() {
             'type'              => 'string',
             'single'            => true,
             'sanitize_callback' => 'sanitize_text_field',
+            'auth_callback'     => 'canwbe_can_edit_panel_meta',
             'show_in_rest'      => true,
             'default'           => '',
         )
@@ -51,6 +103,7 @@ function canwbe_register_newsletter_meta() {
             'single'            => true,
             'default'           => array(),
             'sanitize_callback' => 'canwbe_sanitize_roles',
+            'auth_callback'     => 'canwbe_can_edit_panel_meta',
             'show_in_rest'      => array(
                 'schema' => array(
                     'type'  => 'array',
@@ -71,9 +124,7 @@ function canwbe_register_newsletter_meta() {
             'single'            => true,
             'default'           => array(),
             'sanitize_callback' => 'canwbe_sanitize_email_design_meta',
-            'auth_callback'     => function () {
-                return current_user_can('edit_posts');
-            },
+            'auth_callback'     => 'canwbe_can_edit_panel_meta',
             'show_in_rest'      => array(
                 'schema' => array(
                     'type'                 => 'object',
@@ -231,6 +282,26 @@ function canwbe_enqueue_editor_assets() {
     );
 }
 add_action('enqueue_block_editor_assets', 'canwbe_enqueue_editor_assets');
+
+/**
+ * Passes the subscription lists to the form block, on any editor screen.
+ *
+ * @since 1.19.0
+ */
+function canwbe_add_list_roles_to_editor() {
+    $handle = generate_block_asset_handle('canwbe/subscription-form', 'editorScript');
+    $lists  = array();
+
+    foreach (canwbe_get_list_roles() as $value => $label) {
+        $lists[] = array(
+            'value' => $value,
+            'label' => $label,
+        );
+    }
+
+    wp_add_inline_script($handle, 'window.canwbeListRoles = ' . wp_json_encode($lists) . ';', 'before');
+}
+add_action('enqueue_block_editor_assets', 'canwbe_add_list_roles_to_editor');
 
 /**
  * Save additional newsletter data when post is saved

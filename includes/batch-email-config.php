@@ -145,6 +145,13 @@ class CANWBE_Batch_Config {
             'sanitize_callback' => 'sanitize_text_field'
         ));
 
+        // Main subscription list
+        register_setting('canwbe_email_settings', 'canwbe_default_list', array(
+            'type' => 'string',
+            'default' => 'newsletter_subscriber',
+            'sanitize_callback' => array(__CLASS__, 'sanitize_default_list')
+        ));
+
         // New subscribers catch-up
         register_setting('canwbe_email_settings', 'canwbe_catchup_hours', array(
             'type' => 'integer',
@@ -156,6 +163,11 @@ class CANWBE_Batch_Config {
     /**
      * Sanitization callbacks
      */
+    public static function sanitize_default_list($value) {
+        $value = sanitize_key($value);
+        return array_key_exists($value, canwbe_get_list_roles()) ? $value : 'newsletter_subscriber';
+    }
+
     public static function sanitize_batch_size($value) {
         $value = intval($value);
         return ($value >= 1 && $value <= 100) ? $value : 10;
@@ -427,6 +439,21 @@ class CANWBE_Batch_Config {
                     <table class="form-table">
                         <tr>
                             <th scope="row">
+                                <label for="canwbe_default_list"><?php esc_html_e('Main Subscription List', 'create-a-newsletter-with-the-block-editor'); ?></label>
+                            </th>
+                            <td>
+                                <select id="canwbe_default_list" name="canwbe_default_list">
+                                    <?php foreach (canwbe_get_list_roles() as $role => $label) : ?>
+                                        <option value="<?php echo esc_attr($role); ?>" <?php selected(canwbe_get_default_list_role(), $role); ?>><?php echo esc_html($label); ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                                <p class="description">
+                                    <?php esc_html_e('Role given to people who subscribe through a form that does not choose a list, and to subscribers added or imported from the admin. Newsletters without Recipient Roles are sent to this list.', 'create-a-newsletter-with-the-block-editor'); ?>
+                                </p>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th scope="row">
                                 <label for="canwbe_catchup_hours"><?php esc_html_e('Send the Latest Newsletter', 'create-a-newsletter-with-the-block-editor'); ?></label>
                             </th>
                             <td>
@@ -577,7 +604,7 @@ class CANWBE_Batch_Config {
                             <th><?php esc_html_e('Estimated Sending Time', 'create-a-newsletter-with-the-block-editor'); ?></th>
                             <td>
                                 <?php
-                                $subscriber_count = count(get_users(array('role' => 'newsletter_subscriber')));
+                                $subscriber_count = canwbe_get_subscribers_count();
                                 $batches = ceil($subscriber_count / $config['batch_size']);
 
                                 // The cron endpoint drains batches back to back, so the

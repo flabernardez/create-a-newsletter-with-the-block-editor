@@ -107,7 +107,7 @@ class CANWBE_Batch_Email_Sender {
         $email_queue = array();
         foreach ($subscribers as $subscriber) {
             $token = canwbe_generate_unsubscribe_token($subscriber->ID);
-            $login_url = esc_url(home_url('/?canwbe_login=1&user_id=' . $subscriber->ID . '&token=' . $token));
+            $login_url = canwbe_email_href(home_url('/?canwbe_login=1&user_id=' . $subscriber->ID . '&token=' . $token));
             $final_message = canwbe_append_email_footer_content(
                 $message,
                 '<p><a href="' . $login_url . '">' . esc_html($unsubscribe_message) . '</a></p>'
@@ -717,7 +717,7 @@ class CANWBE_Batch_Email_Sender {
                 // This email was not sent successfully, include it in restart
                 // with freshly rendered content from the updated newsletter post.
                 $token = canwbe_generate_unsubscribe_token($email['user_id']);
-                $login_url = esc_url(home_url('/?canwbe_login=1&user_id=' . $email['user_id'] . '&token=' . $token));
+                $login_url = canwbe_email_href(home_url('/?canwbe_login=1&user_id=' . $email['user_id'] . '&token=' . $token));
                 $final_message = canwbe_append_email_footer_content(
                     $email_data['message'],
                     '<p><a href="' . $login_url . '">' . esc_html($email_data['unsubscribe_message']) . '</a></p>'

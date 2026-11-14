@@ -30,8 +30,8 @@ function canwbe_process_newsletter_sending($post) {
     // Get recipient roles from meta field. Fallback to newsletter_subscriber if empty.
     $recipient_roles = get_post_meta( $post->ID, 'canwbe_recipient_roles', true );
     if ( empty( $recipient_roles ) ) {
-        $recipient_roles = array('newsletter_subscriber');
-        error_log('CANWBE SEND: recipient_roles empty for post ' . $post->ID . ', using fallback: newsletter_subscriber');
+        $recipient_roles = array(canwbe_get_default_list_role());
+        error_log('CANWBE SEND: recipient_roles empty for post ' . $post->ID . ', using fallback: ' . canwbe_get_default_list_role());
     } else {
         error_log('CANWBE SEND: recipient_roles for post ' . $post->ID . ': ' . print_r($recipient_roles, true));
     }
@@ -271,6 +271,7 @@ function canwbe_prepare_gutenberg_email_layout($html, $design = array()) {
 	canwbe_prepare_email_text_spacing($document, $design);
 
 	// After the text styles, whose declarations these need to override.
+	canwbe_apply_block_text_colors($document, $xpath);
 	canwbe_fix_background_box_spacing($document, $xpath, $design);
 	canwbe_style_content_images($document, $xpath, $design);
 	canwbe_style_newsletter_title($document, $xpath, $design);
@@ -395,6 +396,13 @@ function canwbe_convert_background_groups_to_email_tables($document, $xpath) {
 
         $cell = $document->createElement('td');
         $cell->setAttribute('bgcolor', $color);
+
+        // The text colour classes travel with the content, so the colour pass
+        // still sees the colour the box asks for.
+        $text_classes = canwbe_get_text_color_classes($group->getAttribute('class'));
+        if ($text_classes) {
+            $cell->setAttribute('class', $text_classes);
+        }
         $cell->setAttribute('style', sprintf(
             'background-color:%s;%s',
             $color,
@@ -828,8 +836,9 @@ function canwbe_convert_columns_to_email_table($document, $columns) {
         return;
     }
 
-    $width = floor(100 / count($column_nodes));
-    $table = $document->createElement('table');
+    $widths = canwbe_get_column_widths($column_nodes);
+    $last   = count($column_nodes) - 1;
+    $table  = $document->createElement('table');
     $table->setAttribute('role', 'presentation');
     $table->setAttribute('width', '100%');
     $table->setAttribute('cellspacing', '0');
@@ -839,11 +848,23 @@ function canwbe_convert_columns_to_email_table($document, $columns) {
 
     $row = $document->createElement('tr');
 
-    foreach ($column_nodes as $column) {
+    foreach ($column_nodes as $index => $column) {
+        $width = $widths[$index];
+
+        // The gap goes between columns only, as on the web: the outer edges stay
+        // flush with the container, or a coloured box would gain extra padding.
+        $padding_left  = 0 === $index ? 0 : 10;
+        $padding_right = $last === $index ? 0 : 10;
+
         $cell = $document->createElement('td');
         $cell->setAttribute('width', $width . '%');
         $cell->setAttribute('valign', 'top');
-        $cell->setAttribute('style', 'width:' . $width . '%;vertical-align:top;padding:0 10px;');
+        $cell->setAttribute('style', sprintf(
+            'width:%s%%;vertical-align:top;padding:0 %dpx 0 %dpx;',
+            $width,
+            $padding_right,
+            $padding_left
+        ));
 
         while ($column->firstChild) {
             $cell->appendChild($column->firstChild);
@@ -854,6 +875,155 @@ function canwbe_convert_columns_to_email_table($document, $columns) {
 
     $table->appendChild($row);
     $columns->parentNode->replaceChild($table, $columns);
+}
+
+/**
+ * Get the widths of a set of columns, as percentages.
+ *
+ * Uses the flex-basis the editor saved when it is a percentage, and shares
+ * whatever is left among the columns that have none.
+ *
+ * @since 1.18.1
+ *
+ * @param DOMElement[] $column_nodes Column elements.
+ * @return array Widths in percent, in the same order as the columns.
+ */
+function canwbe_get_column_widths($column_nodes) {
+    $widths    = array();
+    $assigned  = 0;
+    $unsized   = 0;
+
+    foreach ($column_nodes as $index => $column) {
+        if (preg_match('/flex-basis\s*:\s*([\d.]+)%/i', $column->getAttribute('style'), $matches)) {
+            $widths[$index] = (float) $matches[1];
+            $assigned      += $widths[$index];
+        } else {
+            $widths[$index] = null;
+            $unsized++;
+        }
+    }
+
+    $share = $unsized ? max(0, 100 - $assigned) / $unsized : 0;
+
+    foreach ($widths as $index => $width) {
+        $widths[$index] = round(null === $width ? $share : $width, 2);
+    }
+
+    return $widths;
+}
+
+/**
+ * Keep only the text colour classes from a class attribute.
+ *
+ * @since 1.18.1
+ *
+ * @param string $class_attribute Class attribute of the element.
+ * @return string Text colour classes, or empty string.
+ */
+function canwbe_get_text_color_classes($class_attribute) {
+    $classes = preg_split('/\s+/', trim($class_attribute));
+
+    if (!in_array('has-text-color', $classes, true)) {
+        return '';
+    }
+
+    $kept = array('has-text-color');
+
+    foreach ($classes as $class) {
+        if (canwbe_is_text_color_class($class)) {
+            $kept[] = $class;
+        }
+    }
+
+    return implode(' ', $kept);
+}
+
+/**
+ * Whether a class is a `has-{slug}-color` text colour preset.
+ *
+ * @since 1.18.1
+ *
+ * @param string $class Single class name.
+ * @return bool
+ */
+function canwbe_is_text_color_class($class) {
+    return (bool) preg_match('/^has-[a-z0-9\-]+-color$/', $class)
+        && !preg_match('/-background-color$/', $class)
+        && !in_array($class, array('has-text-color', 'has-link-color', 'has-border-color'), true);
+}
+
+/**
+ * Resolve the text colour a block asks for, from its preset class or inline style.
+ *
+ * @since 1.18.1
+ *
+ * @param DOMElement $element Element to inspect.
+ * @return string Colour value, or empty string.
+ */
+function canwbe_get_block_text_color($element) {
+    $palette = canwbe_get_theme_palette();
+
+    foreach (preg_split('/\s+/', trim($element->getAttribute('class'))) as $class) {
+        if (canwbe_is_text_color_class($class)) {
+            $slug = sanitize_key(substr($class, 4, -6));
+
+            if (isset($palette[$slug])) {
+                return $palette[$slug];
+            }
+        }
+    }
+
+    // Custom colours are saved inline; the variables are resolved by now.
+    if (preg_match('/(?:^|;)\s*color\s*:\s*(#[0-9a-f]{3,8}|rgba?\([^)]+\))/i', $element->getAttribute('style'), $matches)) {
+        return $matches[1];
+    }
+
+    return '';
+}
+
+/**
+ * Apply the text colours chosen in the editor, which live in CSS classes.
+ *
+ * The text styles write the global colour inline on every element, so without
+ * this pass a light text inside a dark box would come out dark. The query
+ * returns elements in document order, so an inner block that sets its own
+ * colour is processed after its container and wins.
+ *
+ * Links are left out: they keep the link colour from the email design.
+ *
+ * @since 1.18.1
+ *
+ * @param DOMDocument $document DOM document.
+ * @param DOMXPath    $xpath    DOM xpath.
+ */
+function canwbe_apply_block_text_colors($document, $xpath) {
+    $text_tags = array('p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'td', 'figcaption', 'blockquote');
+
+    $colored = $xpath->query('//*[contains(concat(" ", normalize-space(@class), " "), " has-text-color ")]');
+
+    foreach ($colored as $element) {
+        if (canwbe_is_inside_embed_card($element)) {
+            continue;
+        }
+
+        $color = canwbe_get_block_text_color($element);
+
+        if (!$color) {
+            continue;
+        }
+
+        $targets = array($element);
+
+        foreach ($xpath->query('.//p | .//h1 | .//h2 | .//h3 | .//h4 | .//h5 | .//h6 | .//li | .//td | .//figcaption', $element) as $descendant) {
+            $targets[] = $descendant;
+        }
+
+        foreach ($targets as $target) {
+            if (in_array(strtolower($target->tagName), $text_tags, true) && !canwbe_is_inside_embed_card($target)) {
+                canwbe_append_style($target, 'color:' . $color . ';');
+            }
+        }
+    }
 }
 
 /**
@@ -983,7 +1153,7 @@ function canwbe_send_direct_emails($post, $subscribers, $email_data) {
 
     foreach ($subscribers as $subscriber) {
         $token = canwbe_generate_unsubscribe_token($subscriber->ID);
-        $login_url = esc_url(home_url('/?canwbe_login=1&user_id=' . $subscriber->ID . '&token=' . $token));
+        $login_url = canwbe_email_href(home_url('/?canwbe_login=1&user_id=' . $subscriber->ID . '&token=' . $token));
         $final_message = canwbe_append_email_footer_content(
             $email_data['message'],
             '<p><a href="' . $login_url . '">' . esc_html($email_data['unsubscribe_message']) . '</a></p>'

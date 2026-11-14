@@ -45,7 +45,7 @@ function canwbe_show_admin_column_content($column, $post_id) {
         case 'recipients':
             $recipient_roles = get_post_meta($post_id, 'canwbe_recipient_roles', true);
             if (empty($recipient_roles)) {
-                $recipient_roles = array('newsletter_subscriber');
+                $recipient_roles = array(canwbe_get_default_list_role());
             }
 
             $total_recipients = 0;

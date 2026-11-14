@@ -44,7 +44,7 @@ add_filter('wpmu_validate_user_signup', 'canwbe_allow_email_as_username');
  * Redirect 'newsletter_subscriber' users upon login
  */
 function canwbe_redirect_subscribers($redirect_to, $request, $user) {
-    if (isset($user->roles) && in_array('newsletter_subscriber', $user->roles)) {
+    if ($user instanceof WP_User && canwbe_is_list_subscriber($user->ID)) {
         $dashboard_page = get_page_by_path('subscriber-dashboard');
 
         if ($dashboard_page) {
@@ -59,7 +59,7 @@ add_filter('login_redirect', 'canwbe_redirect_subscribers', 10, 3);
  * Hide admin bar for 'newsletter_subscriber'
  */
 function canwbe_hide_admin_bar() {
-    if (canwbe_is_newsletter_subscriber() && !current_user_can('administrator')) {
+    if (is_user_logged_in() && canwbe_is_list_subscriber() && !current_user_can('administrator')) {
         show_admin_bar(false);
     }
 }
@@ -69,7 +69,7 @@ add_action('after_setup_theme', 'canwbe_hide_admin_bar');
  * Restrict wp-admin access for 'newsletter_subscriber', allow super admins
  */
 function canwbe_restrict_wp_admin() {
-    if (is_admin() && !defined('DOING_AJAX') && canwbe_is_newsletter_subscriber() && !is_super_admin()) {
+    if (is_admin() && !defined('DOING_AJAX') && is_user_logged_in() && canwbe_is_list_subscriber() && !is_super_admin()) {
         wp_redirect(home_url());
         exit;
     }
@@ -219,7 +219,7 @@ function canwbe_save_subscriber_role_profile_field($user_id) {
 
     if ($is_subscriber && !$was_subscriber) {
         // Add newsletter subscriber role
-        $user->add_role('newsletter_subscriber');
+        $user->add_role(canwbe_get_default_list_role());
 
         // Generate token if doesn't exist
         if (!get_user_meta($user_id, 'canwbe_unsubscribe_token', true)) {
@@ -233,7 +233,7 @@ function canwbe_save_subscriber_role_profile_field($user_id) {
 
     } elseif (!$is_subscriber && $was_subscriber) {
         // Remove newsletter subscriber role
-        $user->remove_role('newsletter_subscriber');
+        $user->remove_role(canwbe_get_default_list_role());
 
         canwbe_log('User removed from newsletter subscribers via profile', array(
             'user_id' => $user_id,
@@ -249,7 +249,7 @@ add_action('edit_user_profile_update', 'canwbe_save_subscriber_role_profile_fiel
  */
 function canwbe_get_users_by_roles($roles = array()) {
     if (empty($roles)) {
-        $roles = array('newsletter_subscriber');
+        $roles = array(canwbe_get_default_list_role());
     }
 
     return get_users(array(
@@ -290,7 +290,7 @@ function canwbe_handle_user_bulk_actions($redirect_to, $doaction, $user_ids) {
         foreach ($user_ids as $user_id) {
             $user = get_user_by('id', $user_id);
             if ($user && !canwbe_is_newsletter_subscriber($user_id)) {
-                $user->add_role('newsletter_subscriber');
+                $user->add_role(canwbe_get_default_list_role());
                 canwbe_generate_unsubscribe_token($user_id);
                 $count++;
             }
@@ -303,7 +303,7 @@ function canwbe_handle_user_bulk_actions($redirect_to, $doaction, $user_ids) {
         foreach ($user_ids as $user_id) {
             $user = get_user_by('id', $user_id);
             if ($user && canwbe_is_newsletter_subscriber($user_id)) {
-                $user->remove_role('newsletter_subscriber');
+                $user->remove_role(canwbe_get_default_list_role());
                 $count++;
             }
         }
@@ -452,7 +452,7 @@ function canwbe_process_registration_subscription($user_id) {
     if (isset($_POST['newsletter_signup']) && $_POST['newsletter_signup'] == '1') {
         $user = get_user_by('id', $user_id);
         if ($user) {
-            $user->add_role('newsletter_subscriber');
+            $user->add_role(canwbe_get_default_list_role());
             canwbe_generate_unsubscribe_token($user_id);
 
             canwbe_log('User subscribed during registration', array(

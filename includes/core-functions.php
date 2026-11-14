@@ -35,6 +35,23 @@ function canwbe_replace_css_variables($html, $variables) {
 }
 
 /**
+ * Escapes a URL for an href attribute inside an email.
+ *
+ * esc_url() turns `&` into `&#038;`. Browsers decode that, but link trackers
+ * such as WP Mail SMTP copy the attribute verbatim, so the visitor lands on
+ * `?a=1&#038;b=2`: everything after the `#` becomes a fragment and never
+ * reaches the server. The raw variant keeps a plain `&`.
+ *
+ * @since 1.18.2
+ *
+ * @param string $url URL to escape.
+ * @return string Escaped URL with plain ampersands.
+ */
+function canwbe_email_href( $url ) {
+	return esc_url_raw( $url );
+}
+
+/**
  * Function to generate a secure token for unsubscribe links
  */
 function canwbe_generate_unsubscribe_token($user_id) {
@@ -184,15 +201,127 @@ function canwbe_get_fallback_css_variables() {
 }
 
 /**
- * Check if user is newsletter subscriber
+ * Gets the roles that can act as subscription lists.
+ *
+ * A form can only hand out roles that grant nothing beyond reading, so a
+ * tampered request can never give anyone real permissions. The core
+ * `subscriber` role is left out because the form uses it for people who have
+ * not confirmed yet.
+ *
+ * @since 1.19.0
+ *
+ * @return array Role labels keyed by role slug, newsletter_subscriber first.
  */
-function canwbe_is_newsletter_subscriber($user_id = null) {
+function canwbe_get_list_roles() {
+	$harmless = array( 'read', 'level_0' );
+	$lists    = array();
+
+	foreach ( wp_roles()->roles as $slug => $role ) {
+		if ( 'subscriber' === $slug ) {
+			continue;
+		}
+
+		$granted = array_keys( array_filter( (array) $role['capabilities'] ) );
+
+		if ( ! array_diff( $granted, $harmless ) ) {
+			$lists[ $slug ] = translate_user_role( $role['name'] );
+		}
+	}
+
+	// The plugin's own list always exists, even before the role is created.
+	if ( ! isset( $lists['newsletter_subscriber'] ) ) {
+		$lists = array( 'newsletter_subscriber' => __( 'Newsletter Subscriber', 'create-a-newsletter-with-the-block-editor' ) ) + $lists;
+	}
+
+	/**
+	 * Filters the roles a subscription form can assign.
+	 *
+	 * @since 1.19.0
+	 *
+	 * @param array $lists Role labels keyed by role slug.
+	 */
+	return apply_filters( 'canwbe_list_roles', $lists );
+}
+
+/**
+ * Gets the main subscription list.
+ *
+ * Used by forms that do not pick a list, by newsletters without recipient
+ * roles and by subscribers added from the admin.
+ *
+ * @since 1.20.0
+ *
+ * @return string Role slug.
+ */
+function canwbe_get_default_list_role() {
+	$role = get_option( 'canwbe_default_list', 'newsletter_subscriber' );
+
+	return array_key_exists( $role, canwbe_get_list_roles() ) ? $role : 'newsletter_subscriber';
+}
+
+/**
+ * Validates a list role, falling back to the default list.
+ *
+ * @since 1.19.0
+ *
+ * @param string $role Role slug.
+ * @return string A valid list role.
+ */
+function canwbe_sanitize_list_role( $role ) {
+	$role = sanitize_key( (string) $role );
+
+	return array_key_exists( $role, canwbe_get_list_roles() ) ? $role : canwbe_get_default_list_role();
+}
+
+/**
+ * Check if user is newsletter subscriber
+ *
+ * @since 1.19.0 Accepts the list role to check.
+ *
+ * @param int    $user_id Optional. User ID. Default current user.
+ * @param string $role    Optional. List role. Default the main list.
+ * @return bool
+ */
+function canwbe_is_newsletter_subscriber($user_id = null, $role = null) {
+    if (!$user_id) {
+        $user_id = get_current_user_id();
+    }
+
+    if (null === $role) {
+        $role = canwbe_get_default_list_role();
+    }
+
+    $user = get_user_by('id', $user_id);
+    return $user && in_array($role, $user->roles, true);
+}
+
+/**
+ * Checks whether a user belongs to any subscription list.
+ *
+ * @since 1.19.0
+ *
+ * @param int $user_id Optional. User ID. Default current user.
+ * @return bool
+ */
+function canwbe_is_list_subscriber($user_id = null) {
     if (!$user_id) {
         $user_id = get_current_user_id();
     }
 
     $user = get_user_by('id', $user_id);
-    return $user && in_array('newsletter_subscriber', $user->roles);
+    return $user && (bool) array_intersect(array_keys(canwbe_get_list_roles()), $user->roles);
+}
+
+/**
+ * Gets the subscription lists a user belongs to.
+ *
+ * @since 1.19.0
+ *
+ * @param WP_User $user User.
+ * @return array List labels keyed by role slug.
+ */
+function canwbe_get_user_lists($user) {
+    return array_intersect_key(canwbe_get_list_roles(), array_flip((array) $user->roles));
 }
 
 /**
@@ -200,7 +329,7 @@ function canwbe_is_newsletter_subscriber($user_id = null) {
  */
 function canwbe_get_subscribers_count() {
     $subscribers = get_users(array(
-        'role' => 'newsletter_subscriber',
+        'role' => canwbe_get_default_list_role(),
         'fields' => 'ID',
         'count_total' => true
     ));
@@ -212,14 +341,26 @@ function canwbe_get_subscribers_count() {
 
 /**
  * Generate a confirmation token for double opt-in
+ *
+ * @since 1.19.0 Added the `$reset_confirmed` parameter.
+ *
+ * @param int  $user_id         User ID.
+ * @param bool $reset_confirmed Optional. Mark the email as unconfirmed. A user
+ *                              who is already confirmed and joins another list
+ *                              must keep receiving the lists they are on.
+ *                              Default true.
+ * @return string Token.
  */
-function canwbe_generate_confirmation_token( $user_id ) {
+function canwbe_generate_confirmation_token( $user_id, $reset_confirmed = true ) {
 	$token   = wp_generate_password( 20, false );
 	$expires = time() + ( 48 * HOUR_IN_SECONDS );
 
 	update_user_meta( $user_id, 'canwbe_confirmation_token', $token );
 	update_user_meta( $user_id, 'canwbe_confirmation_expires', $expires );
-	update_user_meta( $user_id, 'canwbe_email_confirmed', '0' );
+
+	if ( $reset_confirmed ) {
+		update_user_meta( $user_id, 'canwbe_email_confirmed', '0' );
+	}
 
 	return $token;
 }
@@ -268,7 +409,7 @@ function canwbe_send_confirmation_email( $user_id ) {
 		esc_html( $subject ),
 		$greeting,
 		__( 'Thank you for subscribing to our newsletter. Please confirm your subscription by clicking the button below:', 'create-a-newsletter-with-the-block-editor' ),
-		esc_url( $confirm_url ),
+		canwbe_email_href( $confirm_url ),
 		__( 'Confirm Subscription', 'create-a-newsletter-with-the-block-editor' ),
 		__( 'This link will expire in 48 hours.', 'create-a-newsletter-with-the-block-editor' ),
 		__( 'If you did not request this subscription, you can safely ignore this email.', 'create-a-newsletter-with-the-block-editor' )
@@ -301,7 +442,16 @@ function canwbe_confirm_subscriber( $user_id, $token ) {
 	$stored_token = get_user_meta( $user_id, 'canwbe_confirmation_token', true );
 	$expires      = get_user_meta( $user_id, 'canwbe_confirmation_expires', true );
 
-	if ( empty( $stored_token ) || $token !== $stored_token ) {
+	// The token is deleted on success, so opening the link again (double click,
+	// a mail scanner that visited it first, a tracker redirect) must not look
+	// like a failure to someone who is already subscribed.
+	if ( empty( $stored_token )
+		&& '1' === get_user_meta( $user_id, 'canwbe_email_confirmed', true )
+		&& canwbe_is_list_subscriber( $user_id ) ) {
+		return true;
+	}
+
+	if ( empty( $stored_token ) || ! hash_equals( $stored_token, (string) $token ) ) {
 		return new WP_Error( 'invalid_token', __( 'Invalid confirmation link.', 'create-a-newsletter-with-the-block-editor' ) );
 	}
 
@@ -315,15 +465,18 @@ function canwbe_confirm_subscriber( $user_id, $token ) {
 	}
 
 	// Activate subscription without overwriting existing roles.
-	$was_subscriber = canwbe_is_newsletter_subscriber( $user_id );
+	// The list chosen by the form the user signed up with.
+	$list_role      = canwbe_sanitize_list_role( get_user_meta( $user_id, 'canwbe_pending_list', true ) );
+	$was_subscriber = canwbe_is_newsletter_subscriber( $user_id, $list_role );
 	if ( ! $was_subscriber ) {
-		$user->add_role( 'newsletter_subscriber' );
+		$user->add_role( $list_role );
 	}
 	update_user_meta( $user_id, 'canwbe_email_confirmed', '1' );
 
 	// Clean up confirmation meta.
 	delete_user_meta( $user_id, 'canwbe_confirmation_token' );
 	delete_user_meta( $user_id, 'canwbe_confirmation_expires' );
+	delete_user_meta( $user_id, 'canwbe_pending_list' );
 
 	// Generate unsubscribe token for future newsletters.
 	canwbe_generate_unsubscribe_token( $user_id );

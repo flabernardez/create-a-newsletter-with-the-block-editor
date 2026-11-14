@@ -351,6 +351,7 @@ function canwbe_render_subscription_form_block( $attributes, $content, $block ) 
 	<div <?php echo $wrapper_attributes; ?>>
 		<form id="<?php echo esc_attr( $form_id ); ?>" class="canwbe-subscription-form" method="post">
 			<?php wp_nonce_field( 'canwbe_subscription_form', 'canwbe_nonce' ); ?>
+			<?php canwbe_render_list_fields( $attributes ); ?>
 			<input type="hidden" name="action" value="canwbe_subscribe">
 
 			<?php echo $content; ?>
@@ -461,6 +462,7 @@ function canwbe_render_subscription_form_block_legacy( $attributes ) {
 
 		<form id="<?php echo esc_attr( $form_id ); ?>" class="canwbe-subscription-form" method="post">
 			<?php wp_nonce_field( 'canwbe_subscription_form', 'canwbe_nonce' ); ?>
+			<?php canwbe_render_list_fields( $attributes ); ?>
 			<input type="hidden" name="action" value="canwbe_subscribe">
 
 			<?php if ( $show_name_field ) : ?>
@@ -585,6 +587,58 @@ function canwbe_get_privacy_policy_url() {
 	return $privacy_url;
 }
 
+// ─── Subscription List ──────────────────────────────────────────
+
+/**
+ * Signs a list role, so the form cannot be tampered to join another list.
+ *
+ * @since 1.19.0
+ *
+ * @param string $role Role slug.
+ * @return string Signature.
+ */
+function canwbe_sign_list_role( $role ) {
+	return wp_hash( 'canwbe_list|' . $role );
+}
+
+/**
+ * Prints the hidden fields that tell the handler which list the form feeds.
+ *
+ * @since 1.19.0
+ *
+ * @param array $attributes Block attributes.
+ */
+function canwbe_render_list_fields( $attributes ) {
+	$role = canwbe_sanitize_list_role( isset( $attributes['listRole'] ) ? $attributes['listRole'] : '' );
+
+	printf(
+		'<input type="hidden" name="canwbe_list" value="%s"><input type="hidden" name="canwbe_list_sig" value="%s">',
+		esc_attr( $role ),
+		esc_attr( canwbe_sign_list_role( $role ) )
+	);
+}
+
+/**
+ * Reads the list role from the submitted form.
+ *
+ * Anything missing, unsigned or no longer a valid list falls back to the
+ * main list.
+ *
+ * @since 1.19.0
+ *
+ * @return string Role slug.
+ */
+function canwbe_get_submitted_list_role() {
+	$role = isset( $_POST['canwbe_list'] ) ? sanitize_key( wp_unslash( $_POST['canwbe_list'] ) ) : '';
+	$sig  = isset( $_POST['canwbe_list_sig'] ) ? sanitize_text_field( wp_unslash( $_POST['canwbe_list_sig'] ) ) : '';
+
+	if ( '' === $role || ! hash_equals( canwbe_sign_list_role( $role ), $sig ) ) {
+		return canwbe_get_default_list_role();
+	}
+
+	return canwbe_sanitize_list_role( $role );
+}
+
 // ─── AJAX Handler ───────────────────────────────────────────────
 
 function canwbe_handle_ajax_subscription() {
@@ -605,13 +659,14 @@ function canwbe_handle_ajax_subscription() {
 	}
 
 	$confirmation_message = __( 'Please check your email to confirm your subscription.', 'create-a-newsletter-with-the-block-editor' );
+	$list_role            = canwbe_get_submitted_list_role();
 
 	// Existing user: check status and resend if needed.
 	if ( email_exists( $email ) ) {
 		$existing_user = get_user_by( 'email', $email );
 
-		// Already confirmed subscriber.
-		if ( $existing_user && canwbe_is_newsletter_subscriber( $existing_user->ID ) ) {
+		// Already confirmed on this list.
+		if ( $existing_user && canwbe_is_newsletter_subscriber( $existing_user->ID, $list_role ) ) {
 			$confirmed = get_user_meta( $existing_user->ID, 'canwbe_email_confirmed', true );
 			if ( '1' === $confirmed ) {
 				wp_send_json_error( array( 'message' => __( 'You are already subscribed to our newsletter.', 'create-a-newsletter-with-the-block-editor' ) ) );
@@ -622,13 +677,22 @@ function canwbe_handle_ajax_subscription() {
 		if ( $existing_user ) {
 			$confirmed = get_user_meta( $existing_user->ID, 'canwbe_email_confirmed', true );
 			if ( '0' === $confirmed || '' === $confirmed ) {
-				canwbe_generate_confirmation_token( $existing_user->ID );
+				// Keep a still valid token, so the email sent earlier keeps working,
+				// unless this form feeds a different list than the pending one.
+				$expires      = (int) get_user_meta( $existing_user->ID, 'canwbe_confirmation_expires', true );
+				$pending_list = get_user_meta( $existing_user->ID, 'canwbe_pending_list', true );
+				if ( ! get_user_meta( $existing_user->ID, 'canwbe_confirmation_token', true ) || time() > $expires || $pending_list !== $list_role ) {
+					canwbe_generate_confirmation_token( $existing_user->ID );
+				}
+				update_user_meta( $existing_user->ID, 'canwbe_pending_list', $list_role );
 				canwbe_send_confirmation_email( $existing_user->ID );
 				wp_send_json_success( array( 'message' => $confirmation_message ) );
 			}
 
-			// Existing WP user but not a subscriber: start opt-in flow.
-			canwbe_generate_confirmation_token( $existing_user->ID );
+			// Existing WP user, or confirmed on another list: start opt-in for this
+			// one without pausing the lists they already receive.
+			canwbe_generate_confirmation_token( $existing_user->ID, '1' !== $confirmed );
+			update_user_meta( $existing_user->ID, 'canwbe_pending_list', $list_role );
 			update_user_meta( $existing_user->ID, 'canwbe_privacy_accepted', current_time( 'mysql' ) );
 			canwbe_send_confirmation_email( $existing_user->ID );
 			wp_send_json_success( array( 'message' => $confirmation_message ) );
@@ -651,6 +715,7 @@ function canwbe_handle_ajax_subscription() {
 	}
 
 	update_user_meta( $user_id, 'canwbe_privacy_accepted', current_time( 'mysql' ) );
+	update_user_meta( $user_id, 'canwbe_pending_list', $list_role );
 	canwbe_generate_confirmation_token( $user_id );
 	canwbe_send_confirmation_email( $user_id );
 
@@ -658,6 +723,7 @@ function canwbe_handle_ajax_subscription() {
 		'user_id' => $user_id,
 		'email'   => $email,
 		'name'    => $name,
+		'list'    => $list_role,
 	) );
 
 	wp_send_json_success( array( 'message' => $confirmation_message ) );

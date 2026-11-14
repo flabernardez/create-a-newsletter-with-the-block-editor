@@ -91,6 +91,7 @@ function canwbe_subscribers_admin_page() {
                 <tr>
                     <th scope="col"><?php esc_html_e('Email', 'create-a-newsletter-with-the-block-editor'); ?></th>
                     <th scope="col"><?php esc_html_e('Name', 'create-a-newsletter-with-the-block-editor'); ?></th>
+                    <th scope="col"><?php esc_html_e('Lists', 'create-a-newsletter-with-the-block-editor'); ?></th>
                     <th scope="col"><?php esc_html_e('Registered', 'create-a-newsletter-with-the-block-editor'); ?></th>
                     <th scope="col"><?php esc_html_e('Status', 'create-a-newsletter-with-the-block-editor'); ?></th>
                     <th scope="col"><?php esc_html_e('Actions', 'create-a-newsletter-with-the-block-editor'); ?></th>
@@ -106,6 +107,7 @@ function canwbe_subscribers_admin_page() {
                             <?php endif; ?>
                         </td>
                         <td><?php echo esc_html($subscriber->display_name); ?></td>
+                        <td><?php echo esc_html(implode(', ', canwbe_get_user_lists($subscriber))); ?></td>
                         <td><?php echo esc_html(date_i18n(get_option('date_format'), strtotime($subscriber->user_registered))); ?></td>
                         <td>
                             <?php if (get_user_meta($subscriber->ID, 'canwbe_unsubscribe_token', true)): ?>
@@ -248,7 +250,7 @@ function canwbe_add_new_subscriber() {
         'user_login' => $email,
         'user_email' => $email,
         'display_name' => !empty($name) ? $name : $email,
-        'role' => 'newsletter_subscriber'
+        'role' => canwbe_get_default_list_role()
     );
 
     $user_id = wp_insert_user($user_data);
@@ -283,7 +285,7 @@ function canwbe_add_new_subscriber() {
 function canwbe_delete_subscriber() {
     $user_id = intval($_POST['subscriber_id']);
 
-    if (!$user_id || !canwbe_is_newsletter_subscriber($user_id)) {
+    if (!$user_id || !canwbe_is_list_subscriber($user_id)) {
         add_action('admin_notices', function() {
             echo '<div class="notice notice-error"><p>' .
                 esc_html__('Invalid subscriber.', 'create-a-newsletter-with-the-block-editor') .
@@ -315,8 +317,9 @@ function canwbe_delete_subscriber() {
  * Get all newsletter subscribers
  */
 function canwbe_get_all_subscribers() {
+    // Only the main list: other list roles belong to their own audiences.
     return get_users(array(
-        'role' => 'newsletter_subscriber',
+        'role' => canwbe_get_default_list_role(),
         'orderby' => 'registered',
         'order' => 'DESC'
     ));
@@ -352,6 +355,7 @@ function canwbe_export_subscribers_csv() {
         'First Name',
         'Last Name',
         'Username',
+        'Lists',
         'Registered Date',
         'Subscription Date',
         'Email Confirmed',
@@ -389,6 +393,7 @@ function canwbe_export_subscribers_csv() {
             $subscriber->first_name,
             $subscriber->last_name,
             $subscriber->user_login,
+            implode(', ', canwbe_get_user_lists($subscriber)),
             get_date_from_gmt($subscriber->user_registered),
             get_user_meta($id, 'canwbe_privacy_accepted', true),
             $confirmed,
@@ -645,7 +650,7 @@ function canwbe_import_subscribers_from_csv() {
 			'user_login'   => $email,
 			'user_email'   => $email,
 			'display_name' => ! empty( $display_name ) ? $display_name : $email,
-			'role'         => 'newsletter_subscriber',
+			'role'         => canwbe_get_default_list_role(),
 		);
 
 		// Preserve original registration date if provided and valid.
