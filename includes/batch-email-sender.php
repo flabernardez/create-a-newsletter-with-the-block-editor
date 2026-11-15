@@ -83,6 +83,8 @@ class CANWBE_Batch_Email_Sender {
             'completed_at' => null,
             'current_batch' => 0,
             'email_queue' => array(),
+            // Shared body, stored once; each queued email only keeps its footer.
+            'message' => '',
             'last_sent_email' => null,
             'last_sent_user_id' => null,
             'last_recovery' => null
@@ -106,18 +108,11 @@ class CANWBE_Batch_Email_Sender {
         // Prepare email queue
         $email_queue = array();
         foreach ($subscribers as $subscriber) {
-            $token = canwbe_generate_unsubscribe_token($subscriber->ID);
-            $login_url = canwbe_email_href(home_url('/?canwbe_login=1&user_id=' . $subscriber->ID . '&token=' . $token));
-            $final_message = canwbe_append_email_footer_content(
-                $message,
-                '<p><a href="' . $login_url . '">' . esc_html($unsubscribe_message) . '</a></p>'
-            );
-
             $email_queue[] = array(
                 'to' => sanitize_email($subscriber->user_email),
                 'user_id' => $subscriber->ID,
                 'subject' => $subject,
-                'message' => $final_message,
+                'footer' => self::get_unsubscribe_footer($subscriber->ID, $unsubscribe_message),
                 'headers' => $headers,
                 'from_name' => $from_name,
                 'status' => 'pending',
@@ -137,6 +132,7 @@ class CANWBE_Batch_Email_Sender {
             'batch_id' => $batch_id,
             'total_emails' => count($email_queue),
             'email_queue' => $email_queue,
+            'message' => $message,
             'delivery_type' => !empty($metadata['delivery_type']) ? sanitize_key($metadata['delivery_type']) : 'newsletter',
             'subscriber_email' => !empty($metadata['subscriber_email']) ? sanitize_email($metadata['subscriber_email']) : ''
         ));
@@ -250,6 +246,7 @@ class CANWBE_Batch_Email_Sender {
 
         // Process each email in the batch
         foreach ($emails_to_process as $index => $email_data) {
+            $email_data['message'] = self::build_email_message($batch_data, $email_data);
             $success = self::send_single_email($email_data);
 
             // Update email status in queue
@@ -505,6 +502,47 @@ class CANWBE_Batch_Email_Sender {
     }
 
     /**
+     * Builds the footer with the personal unsubscribe link.
+     *
+     * @since 1.20.3
+     *
+     * @param int    $user_id             Subscriber ID.
+     * @param string $unsubscribe_message Link text.
+     * @return string Footer HTML.
+     */
+    private static function get_unsubscribe_footer($user_id, $unsubscribe_message) {
+        $token     = canwbe_generate_unsubscribe_token($user_id);
+        $login_url = canwbe_email_href(home_url('/?canwbe_login=1&user_id=' . $user_id . '&token=' . $token));
+
+        return '<p><a href="' . $login_url . '">' . esc_html($unsubscribe_message) . '</a></p>';
+    }
+
+    /**
+     * Assembles the final HTML for one queued email.
+     *
+     * The body used to be copied into every queued email, so a batch of 850
+     * subscribers became a 15 MB option that overflowed the object cache. It is
+     * now stored once per batch. Batches queued before 1.20.3 still carry the
+     * full message per email and are sent as they are.
+     *
+     * @since 1.20.3
+     *
+     * @param array $batch_data Batch data.
+     * @param array $email_data Queued email.
+     * @return string Email HTML.
+     */
+    private static function build_email_message($batch_data, $email_data) {
+        if (!empty($email_data['message'])) {
+            return $email_data['message'];
+        }
+
+        return canwbe_append_email_footer_content(
+            $batch_data['message'],
+            isset($email_data['footer']) ? $email_data['footer'] : ''
+        );
+    }
+
+    /**
      * Send a single email
      */
     private static function send_single_email($email_data) {
@@ -716,18 +754,12 @@ class CANWBE_Batch_Email_Sender {
             } else {
                 // This email was not sent successfully, include it in restart
                 // with freshly rendered content from the updated newsletter post.
-                $token = canwbe_generate_unsubscribe_token($email['user_id']);
-                $login_url = canwbe_email_href(home_url('/?canwbe_login=1&user_id=' . $email['user_id'] . '&token=' . $token));
-                $final_message = canwbe_append_email_footer_content(
-                    $email_data['message'],
-                    '<p><a href="' . $login_url . '">' . esc_html($email_data['unsubscribe_message']) . '</a></p>'
-                );
-
                 $remaining_emails[] = array(
                     'to' => sanitize_email($email['to']),
                     'user_id' => $email['user_id'],
                     'subject' => $email_data['subject'],
-                    'message' => $final_message,
+                    'footer' => self::get_unsubscribe_footer($email['user_id'], $email_data['unsubscribe_message']),
+                    'from_name' => $email_data['from_name'],
                     'headers' => $email_data['headers'],
                     'status' => 'pending',
                     'attempts' => 0,
@@ -750,7 +782,8 @@ class CANWBE_Batch_Email_Sender {
             'post_id' => $post_id,
             'batch_id' => $new_batch_id,
             'total_emails' => count($remaining_emails),
-            'email_queue' => $remaining_emails
+            'email_queue' => $remaining_emails,
+            'message' => $email_data['message']
         ));
 
         update_option('canwbe_batch_' . $new_batch_id, $new_batch_data);
