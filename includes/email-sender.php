@@ -88,7 +88,10 @@ function canwbe_prepare_email_content($post) {
     $previous_post   = isset($GLOBALS['post']) ? $GLOBALS['post'] : null;
     $GLOBALS['post'] = $post;
 
+    // Lets canwbe_render_email_media() swap videos and embeds for linked images.
+    canwbe_email_render_mode(true);
     $newsletter_content = apply_filters('the_content', $post->post_content);
+    canwbe_email_render_mode(false);
 
     $GLOBALS['post'] = $previous_post;
 

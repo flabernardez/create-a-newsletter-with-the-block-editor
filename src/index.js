@@ -5,6 +5,7 @@ import { __ } from '@wordpress/i18n';
 import metadata from './block.json';
 import Edit from './edit';
 import NewsletterMetaFields from './components/NewsletterMetaFields';
+import './email-media';
 
 import './style.css';
 import './index.css';
