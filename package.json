@@ -1,6 +1,6 @@
 {
   "name": "create-newsletter-from-wp",
-  "version": "1.23.0",
+  "version": "2.0.0",
   "description": "Create Newsletter From WordPress using the Content Editor",
   "main": "src/index.js",
   "scripts": {

@@ -24,6 +24,7 @@ function canwbe_get_panel_meta_keys() {
         'canwbe_intro_message',
         'canwbe_unsubscribe_message',
         'canwbe_recipient_roles',
+        'canwbe_show_featured_image',
         CANWBE_DESIGN_META,
     );
 }
@@ -91,6 +92,20 @@ function canwbe_register_newsletter_meta() {
             'auth_callback'     => 'canwbe_can_edit_panel_meta',
             'show_in_rest'      => true,
             'default'           => '',
+        )
+    );
+
+    // Whether the email shows the featured image above the title.
+    register_post_meta(
+        'newsletter',
+        'canwbe_show_featured_image',
+        array(
+            'type'              => 'boolean',
+            'single'            => true,
+            'sanitize_callback' => 'rest_sanitize_boolean',
+            'auth_callback'     => 'canwbe_can_edit_panel_meta',
+            'show_in_rest'      => true,
+            'default'           => false,
         )
     );
 

@@ -247,7 +247,11 @@ class CANWBE_Batch_Email_Sender {
         // Process each email in the batch
         foreach ($emails_to_process as $index => $email_data) {
             $email_data['message'] = self::build_email_message($batch_data, $email_data);
+            $tracking = canwbe_stats_prepare($batch_data['post_id'], $email_data['user_id'], $email_data['message']);
             $success = self::send_single_email($email_data);
+            if ($success && $tracking) {
+                canwbe_stats_sent($batch_data['post_id'], $tracking);
+            }
 
             // Update email status in queue
             foreach ($batch_data['email_queue'] as &$queue_email) {

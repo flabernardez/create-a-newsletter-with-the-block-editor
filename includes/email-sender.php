@@ -117,6 +117,9 @@ function canwbe_prepare_email_content($post) {
         }
     }
 
+    // Featured image above the title, as on the web, when the newsletter asks for it.
+    $message .= canwbe_get_email_featured_image_html($post);
+
     // The subject alone does not show the title inside the email, so repeat it here.
     // Styled later, in a pass that runs after the heading styles, so it keeps its own size.
     if ('hide' !== $design['title_display']) {
@@ -164,6 +167,39 @@ function canwbe_prepare_email_content($post) {
         'unsubscribe_message' => $unsubscribe_message,
         'excerpt' => $newsletter_excerpt,
         'from_name' => canwbe_get_newsletter_from_name($post)
+    );
+}
+
+/**
+ * Builds the featured image shown above the title in the email.
+ *
+ * Opt-in per newsletter through the canwbe_show_featured_image meta.
+ *
+ * @since 1.24.0
+ *
+ * @param WP_Post $post Newsletter post.
+ * @return string Image HTML, empty when disabled or there is no image.
+ */
+function canwbe_get_email_featured_image_html($post) {
+    if (!get_post_meta($post->ID, 'canwbe_show_featured_image', true) || !has_post_thumbnail($post)) {
+        return '';
+    }
+
+    $image_id = get_post_thumbnail_id($post);
+    $image    = wp_get_attachment_image_src($image_id, 'large');
+
+    if (!$image) {
+        return '';
+    }
+
+    $alt = get_post_meta($image_id, '_wp_attachment_image_alt', true);
+
+    return sprintf(
+        '<figure class="wp-block-image canwbe-featured-image" style="margin:0 0 24px;"><a href="%s"><img src="%s" alt="%s" width="%d" style="display:block;width:100%%;max-width:100%%;height:auto;border:0;" /></a></figure>',
+        esc_url(get_permalink($post)),
+        esc_url($image[0]),
+        esc_attr($alt ? $alt : $post->post_title),
+        (int) $image[1]
     );
 }
 
@@ -1162,6 +1198,7 @@ function canwbe_send_direct_emails($post, $subscribers, $email_data) {
             '<p><a href="' . $login_url . '">' . esc_html($email_data['unsubscribe_message']) . '</a></p>'
         );
 
+        $tracking = canwbe_stats_prepare($post->ID, $subscriber->ID, $final_message);
         $mail_sent = wp_mail(
             sanitize_email($subscriber->user_email),
             $email_data['subject'],
@@ -1170,6 +1207,9 @@ function canwbe_send_direct_emails($post, $subscribers, $email_data) {
         );
 
         if ($mail_sent) {
+            if ($tracking) {
+                canwbe_stats_sent($post->ID, $tracking);
+            }
             $success_count++;
 
             // Track newsletter statistics

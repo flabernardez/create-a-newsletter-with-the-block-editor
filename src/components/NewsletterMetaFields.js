@@ -1,6 +1,6 @@
 import { Fragment, useState, useEffect } from '@wordpress/element';
 import { PluginDocumentSettingPanel } from '@wordpress/edit-post';
-import { TextareaControl, TextControl, FormTokenField, SelectControl, Button, ExternalLink, ColorPalette, BaseControl } from '@wordpress/components';
+import { TextareaControl, TextControl, FormTokenField, SelectControl, Button, ExternalLink, ColorPalette, BaseControl, ToggleControl } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
 import { useEntityProp } from '@wordpress/core-data';
 import { __ } from '@wordpress/i18n';
@@ -35,6 +35,7 @@ const NewsletterMetaFields = () => {
     const {
         canwbe_intro_message: introMessage = '',
         canwbe_unsubscribe_message: unsubscribeMessage = '',
+        canwbe_show_featured_image: showFeaturedImage = false,
         canwbe_recipient_roles: recipientRoles = [],
         canwbe_email_design: emailDesign = {}
     } = meta;
@@ -138,6 +139,14 @@ const NewsletterMetaFields = () => {
             title={__('Newsletter Settings', 'create-a-newsletter-with-the-block-editor')}
             className="canwbe-meta-fields-panel"
         >
+            <ToggleControl
+                label={__('Show the featured image in the email', 'create-a-newsletter-with-the-block-editor')}
+                checked={!!showFeaturedImage}
+                onChange={(value) => updateMeta('canwbe_show_featured_image', value)}
+                help={__('Shown above the title, as when the newsletter is published on the web.', 'create-a-newsletter-with-the-block-editor')}
+                __nextHasNoMarginBottom
+            />
+
             <TextareaControl
                 label={__('Intro Message', 'create-a-newsletter-with-the-block-editor')}
                 value={introMessage}
