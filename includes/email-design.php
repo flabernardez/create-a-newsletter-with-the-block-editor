@@ -828,7 +828,7 @@ function canwbe_render_email_document( $content_html, $design ) {
 <style>
 	body { <?php echo $body_style; ?> }
 	img { max-width: 100%; height: auto; border: 0; }
-	a { <?php echo esc_html( canwbe_get_link_style_css( $design ) ); ?> }
+	a.canwbe-text-link { <?php echo esc_html( canwbe_get_link_style_css( $design ) ); ?> }
 	/* Cards and buttons are not text links. Their inline styles do not set these
 	   two properties, so the rule above would otherwise bleed into them. */
 	.canwbe-embed-card a, .canwbe-button a, a.canwbe-media-link {
@@ -882,6 +882,7 @@ function canwbe_get_email_preview_content() {
 	<h1><?php esc_html_e( 'Heading level 1', 'create-a-newsletter-with-the-block-editor' ); ?></h1>
 	<p><?php echo esc_html( $paragraph ); ?></p>
 	<p><?php echo esc_html( $paragraph ); ?> <a href="#"><?php esc_html_e( 'This is a link', 'create-a-newsletter-with-the-block-editor' ); ?></a>.</p>
+	<div class="wp-block-button"><a class="wp-block-button__link wp-element-button" href="#"><?php esc_html_e( 'Button', 'create-a-newsletter-with-the-block-editor' ); ?></a></div>
 	<h2><?php esc_html_e( 'Heading level 2', 'create-a-newsletter-with-the-block-editor' ); ?></h2>
 	<p><?php echo esc_html( $paragraph ); ?></p>
 	<ul>

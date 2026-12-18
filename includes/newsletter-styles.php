@@ -32,7 +32,7 @@ function canwbe_get_newsletter_frontend_css( $post_id ) {
 		return '';
 	}
 
-	return sprintf( '.single-newsletter .entry-content :not(figure) a { %s }', $link_style );
+	return sprintf( '.single-newsletter .entry-content a:not(:where(figure a, .wp-block-button__link, .wp-element-button)) { %s }', $link_style );
 }
 
 /**

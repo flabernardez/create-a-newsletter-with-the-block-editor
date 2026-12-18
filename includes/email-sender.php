@@ -814,21 +814,73 @@ function canwbe_prepare_email_text_spacing($document, $design) {
 	$link_style = canwbe_get_link_style_css($design);
 
 	foreach ($document->getElementsByTagName('a') as $link) {
+		$classes = preg_split( '/\s+/', $link->getAttribute( 'class' ) );
+		if ( array_intersect( array( 'wp-block-button__link', 'wp-element-button' ), $classes ) ) {
+			canwbe_style_email_button( $link );
+			continue;
+		}
 		// An anchor wrapping an image, or one inside a card, is not a text link: the
 		// bold, the underline and the background belong to words, not to a picture.
 		if ($link->getElementsByTagName('img')->length
 			|| $link->getElementsByTagName('table')->length
 			|| canwbe_is_inside_embed_card($link)) {
-			// Skipping the inline style is not enough: the document stylesheet has a
-			// global `a` rule that would still reach it. The class is what lets the
-			// reset in canwbe_render_email_document() cancel it.
 			$classes = trim($link->getAttribute('class') . ' canwbe-media-link');
 			$link->setAttribute('class', $classes);
 			continue;
 		}
 
+		$link->setAttribute( 'class', trim( $link->getAttribute( 'class' ) . ' canwbe-text-link' ) );
 		canwbe_append_style($link, $link_style);
 	}
+}
+
+/**
+ * Inlines theme button styles while preserving the block's own overrides.
+ *
+ * @since 2.2.0
+ *
+ * @param DOMElement $link Button anchor.
+ */
+function canwbe_style_email_button( $link ) {
+	$theme  = function_exists( 'wp_get_global_styles' ) ? wp_get_global_styles() : array();
+	$button = array_replace_recursive(
+		$theme['elements']['button'] ?? array(),
+		$theme['blocks']['core/button'] ?? array(),
+		$theme['blocks']['core/button']['elements']['button'] ?? array()
+	);
+	$variables = canwbe_get_default_css_variables();
+	$colors    = $button['color'] ?? array();
+	$text      = canwbe_get_block_text_color( $link );
+	$fill      = canwbe_get_background_class_color( $link->getAttribute( 'class' ) );
+	$outline   = preg_match( '/\bis-style-outline\b/', $link->parentNode->getAttribute( 'class' ) );
+	$fallbacks = array(
+		'color'            => $outline ? '#32373c' : '#fff',
+		'background-color' => $outline ? 'transparent' : '#32373c',
+	);
+	$defaults  = array(
+		'color'            => $text ?: ( $outline ? ( $theme['color']['text'] ?? '' ) : ( $colors['text'] ?? '' ) ),
+		'background-color' => $fill ?: ( $outline ? 'transparent' : ( $colors['background'] ?? '' ) ),
+		'border-radius'    => $button['border']['radius'] ?? '9999px',
+		'font-weight'      => $button['typography']['fontWeight'] ?? 'inherit',
+		'font-size'        => $button['typography']['fontSize'] ?? 'inherit',
+		'line-height'      => $button['typography']['lineHeight'] ?? '1.4',
+	);
+	$padding = $button['spacing']['padding'] ?? array();
+	foreach ( array( 'top', 'right', 'bottom', 'left' ) as $side ) {
+		$defaults[ 'padding-' . $side ] = is_array( $padding ) ? ( $padding[ $side ] ?? '' ) : $padding;
+	}
+	$css  = 'display:inline-block;text-align:center;text-decoration:none;padding:0.75em 1.5em;';
+	$css .= $outline ? 'border:2px solid currentColor;' : 'border:0;';
+	foreach ( $defaults as $property => $value ) {
+		$value = is_scalar( $value ) ? canwbe_replace_css_variables( (string) $value, $variables ) : '';
+		if ( '' === $value || str_contains( $value, 'var(' ) || str_contains( $value, 'calc(' ) ) {
+			$value = $fallbacks[ $property ] ?? '';
+		}
+		if ( '' !== $value ) {
+			$css .= $property . ':' . $value . ';';
+		}
+	}
+	$link->setAttribute( 'style', $css . $link->getAttribute( 'style' ) );
 }
 
 /**
