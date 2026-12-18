@@ -1,20 +1,18 @@
-import { useBlockProps, useInnerBlocksProps, InspectorControls } from '@wordpress/block-editor';
-import { ToggleControl, PanelBody, SelectControl } from '@wordpress/components';
+import { store as blockEditorStore, useBlockProps, useInnerBlocksProps, InspectorControls } from '@wordpress/block-editor';
+import { Button, ToggleControl, PanelBody, SelectControl } from '@wordpress/components';
+import { useDispatch, useSelect } from '@wordpress/data';
 import { __ } from '@wordpress/i18n';
 
 const TEMPLATE = [
 	[ 'core/heading', {
 		level: 3,
 		placeholder: 'Newsletter title...',
-		lock: { move: true, remove: true },
 	} ],
 	[ 'core/paragraph', {
 		placeholder: 'Description...',
-		lock: { move: true, remove: true },
 	} ],
 	[ 'canwbe/form-field', {
 		name: 'subscriber_name',
-		lock: { move: true, remove: true },
 	}, [
 		[ 'canwbe/form-label', {
 			text: 'Name',
@@ -31,7 +29,6 @@ const TEMPLATE = [
 	] ],
 	[ 'canwbe/form-field', {
 		name: 'subscriber_email',
-		lock: { move: true, remove: true },
 	}, [
 		[ 'canwbe/form-label', {
 			text: 'Email',
@@ -48,22 +45,16 @@ const TEMPLATE = [
 	] ],
 	[ 'canwbe/privacy-checkbox', {
 		text: 'I accept the privacy policy',
-		lock: { move: true, remove: true },
 	} ],
-	[ 'canwbe/gdpr-info', {
-		lock: { move: true, remove: true },
-	} ],
+	[ 'canwbe/gdpr-info' ],
 	[ 'canwbe/submit-button', {
 		text: 'Subscribe',
-		lock: { move: true, remove: true },
 	} ],
 	[ 'canwbe/success-message', {
 		text: 'Thank you for subscribing!',
-		lock: { move: true, remove: true },
 	} ],
 	[ 'canwbe/error-message', {
 		text: 'An error occurred. Please try again.',
-		lock: { move: true, remove: true },
 	} ],
 ];
 
@@ -82,8 +73,36 @@ const ALLOWED_BLOCKS = [
 	'canwbe/error-message',
 ];
 
-export default function Edit( { attributes, setAttributes } ) {
+export default function Edit( { attributes, setAttributes, clientId } ) {
 	const { showNameField, listRole } = attributes;
+	const { updateBlockAttributes } = useDispatch( blockEditorStore );
+	const lockedBlocks = useSelect( ( select ) => {
+		const editor = select( blockEditorStore );
+		if ( editor.getSettings().canLockBlocks === false ) {
+			return [];
+		}
+		return editor.getBlocks( clientId ).filter( ( block ) =>
+			( block.attributes.lock?.move || block.attributes.lock?.remove ) && (
+				block.name.startsWith( 'canwbe/' ) ||
+				[ 'core/heading', 'core/paragraph' ].includes( block.name )
+			)
+		);
+	}, [ clientId ] );
+
+	/**
+	 * Releases template locks so Gutenberg can replace selections with groups.
+	 *
+	 * @since 2.1.0
+	 */
+	function unlockLayout() {
+		const updates = {};
+		for ( const block of lockedBlocks ) {
+			updates[ block.clientId ] = {
+				lock: { ...block.attributes.lock, move: false, remove: false },
+			};
+		}
+		updateBlockAttributes( Object.keys( updates ), updates, { uniqueByBlock: true } );
+	}
 
 	// Printed by canwbe_add_list_roles_to_editor().
 	const listRoles = window.canwbeListRoles || [];
@@ -94,7 +113,7 @@ export default function Edit( { attributes, setAttributes } ) {
 
 	const innerBlocksProps = useInnerBlocksProps( blockProps, {
 		template: TEMPLATE,
-		templateLock: 'all',
+		templateLock: false,
 		allowedBlocks: ALLOWED_BLOCKS,
 	} );
 
@@ -105,6 +124,12 @@ export default function Edit( { attributes, setAttributes } ) {
 					title={ __( 'Form Settings', 'create-a-newsletter-with-the-block-editor' ) }
 					initialOpen={ true }
 				>
+					{ lockedBlocks.length > 0 && (
+						<Button variant="secondary" onClick={ unlockLayout }>
+							{ __( 'Unlock form layout', 'create-a-newsletter-with-the-block-editor' ) }
+						</Button>
+					) }
+					<p>{ __( 'Move fields into groups, rows or columns using List View. For negative margins, choose a custom value in Styles → Dimensions → Margin.', 'create-a-newsletter-with-the-block-editor' ) }</p>
 					<ToggleControl
 						label={ __( 'Show Name Field', 'create-a-newsletter-with-the-block-editor' ) }
 						checked={ showNameField }

@@ -66,7 +66,9 @@ function canwbe_show_admin_column_content($column, $post_id) {
             $batch_id = get_post_meta($post_id, '_newsletter_batch_id', true);
 
             if (!$batch_id) {
-                if (get_post_status($post_id) === 'publish') {
+                if ( '1' === get_post_meta( $post_id, '_canwbe_legacy_sent', true ) ) {
+                    echo '<span style="color: #008a20;">' . esc_html__( 'Sent', 'create-a-newsletter-with-the-block-editor' ) . '</span>';
+                } elseif (get_post_status($post_id) === 'publish') {
                     echo '<span style="color: #666;">' . esc_html__('Not sent', 'create-a-newsletter-with-the-block-editor') . '</span>';
                 } else {
                     echo '<span style="color: #999;">' . esc_html__('Draft', 'create-a-newsletter-with-the-block-editor') . '</span>';

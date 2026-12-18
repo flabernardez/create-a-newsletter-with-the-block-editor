@@ -125,7 +125,7 @@ registerBlockType( 'canwbe/form-field', {
 	apiVersion: 3,
 	title: __( 'Form Field', 'create-a-newsletter-with-the-block-editor' ),
 	category: 'widgets',
-	parent: [ 'canwbe/subscription-form' ],
+	ancestor: [ 'canwbe/subscription-form' ],
 	icon: 'email',
 	attributes: {
 		name: { type: 'string', default: '' },
@@ -146,7 +146,7 @@ registerBlockType( 'canwbe/privacy-checkbox', {
 	apiVersion: 3,
 	title: __( 'Privacy Checkbox', 'create-a-newsletter-with-the-block-editor' ),
 	category: 'widgets',
-	parent: [ 'canwbe/subscription-form' ],
+	ancestor: [ 'canwbe/subscription-form' ],
 	icon: 'shield',
 	attributes: {
 		text: { type: 'string', default: 'I accept the privacy policy' },
@@ -167,7 +167,7 @@ registerBlockType( 'canwbe/gdpr-info', {
 	apiVersion: 3,
 	title: __( 'GDPR Info', 'create-a-newsletter-with-the-block-editor' ),
 	category: 'widgets',
-	parent: [ 'canwbe/subscription-form' ],
+	ancestor: [ 'canwbe/subscription-form' ],
 	icon: 'info-outline',
 	attributes: {
 		text: { type: 'string', default: '' },
@@ -183,7 +183,7 @@ registerBlockType( 'canwbe/submit-button', {
 	apiVersion: 3,
 	title: __( 'Submit Button', 'create-a-newsletter-with-the-block-editor' ),
 	category: 'widgets',
-	parent: [ 'canwbe/subscription-form' ],
+	ancestor: [ 'canwbe/subscription-form' ],
 	icon: 'button',
 	attributes: {
 		text: { type: 'string', default: 'Subscribe' },
@@ -199,7 +199,7 @@ registerBlockType( 'canwbe/success-message', {
 	apiVersion: 3,
 	title: __( 'Success Message', 'create-a-newsletter-with-the-block-editor' ),
 	category: 'widgets',
-	parent: [ 'canwbe/subscription-form' ],
+	ancestor: [ 'canwbe/subscription-form' ],
 	icon: 'yes-alt',
 	attributes: {
 		text: { type: 'string', default: 'Thank you for subscribing!' },
@@ -216,7 +216,7 @@ registerBlockType( 'canwbe/error-message', {
 	apiVersion: 3,
 	title: __( 'Error Message', 'create-a-newsletter-with-the-block-editor' ),
 	category: 'widgets',
-	parent: [ 'canwbe/subscription-form' ],
+	ancestor: [ 'canwbe/subscription-form' ],
 	icon: 'warning',
 	attributes: {
 		text: { type: 'string', default: 'An error occurred. Please try again.' },

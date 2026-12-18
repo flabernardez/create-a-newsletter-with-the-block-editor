@@ -2,7 +2,7 @@
 /**
  * Newsletter Subscription Form Block - InnerBlocks Architecture
  *
- * Parent block with locked child blocks for individual styling.
+ * Parent block with movable fields and native layout containers.
  *
  * @package create-a-newsletter-with-the-block-editor
  */
@@ -58,7 +58,7 @@ function canwbe_register_subscription_form_block() {
 	register_block_type( 'canwbe/form-field', array(
 		'api_version'     => 3,
 		'render_callback' => 'canwbe_render_form_field',
-		'parent'          => array( 'canwbe/subscription-form' ),
+		'ancestor'        => array( 'canwbe/subscription-form' ),
 		'uses_context'    => array( 'canwbe/showNameField' ),
 		'attributes'      => array(
 			'name' => array( 'type' => 'string', 'default' => '' ),
@@ -115,7 +115,7 @@ function canwbe_register_subscription_form_block() {
 	register_block_type( 'canwbe/privacy-checkbox', array(
 		'api_version'     => 3,
 		'render_callback' => 'canwbe_render_privacy_checkbox',
-		'parent'          => array( 'canwbe/subscription-form' ),
+		'ancestor'        => array( 'canwbe/subscription-form' ),
 		'attributes'      => array(
 			'text'                => array( 'type' => 'string', 'default' => 'I accept the privacy policy' ),
 			'checkColor'          => array( 'type' => 'string', 'default' => '#ffffff' ),
@@ -131,7 +131,7 @@ function canwbe_register_subscription_form_block() {
 	register_block_type( 'canwbe/gdpr-info', array(
 		'api_version'     => 3,
 		'render_callback' => 'canwbe_render_gdpr_info',
-		'parent'          => array( 'canwbe/subscription-form' ),
+		'ancestor'        => array( 'canwbe/subscription-form' ),
 		'attributes'      => array(
 			'text' => array( 'type' => 'string', 'default' => '' ),
 		),
@@ -142,7 +142,7 @@ function canwbe_register_subscription_form_block() {
 	register_block_type( 'canwbe/submit-button', array(
 		'api_version'     => 3,
 		'render_callback' => 'canwbe_render_submit_button',
-		'parent'          => array( 'canwbe/subscription-form' ),
+		'ancestor'        => array( 'canwbe/subscription-form' ),
 		'attributes'      => array(
 			'text' => array( 'type' => 'string', 'default' => 'Subscribe' ),
 		),
@@ -153,7 +153,7 @@ function canwbe_register_subscription_form_block() {
 	register_block_type( 'canwbe/success-message', array(
 		'api_version'     => 3,
 		'render_callback' => 'canwbe_render_success_message',
-		'parent'          => array( 'canwbe/subscription-form' ),
+		'ancestor'        => array( 'canwbe/subscription-form' ),
 		'attributes'      => array(
 			'text'        => array( 'type' => 'string', 'default' => 'Thank you for subscribing!' ),
 			'redirectUrl' => array( 'type' => 'string', 'default' => '' ),
@@ -165,7 +165,7 @@ function canwbe_register_subscription_form_block() {
 	register_block_type( 'canwbe/error-message', array(
 		'api_version'     => 3,
 		'render_callback' => 'canwbe_render_error_message',
-		'parent'          => array( 'canwbe/subscription-form' ),
+		'ancestor'        => array( 'canwbe/subscription-form' ),
 		'attributes'      => array(
 			'text' => array( 'type' => 'string', 'default' => 'An error occurred. Please try again.' ),
 		),
@@ -175,6 +175,26 @@ function canwbe_register_subscription_form_block() {
 add_action( 'init', 'canwbe_register_subscription_form_block' );
 
 // ─── Child Block Render Callbacks ───────────────────────────────
+
+/**
+ * Removes only the saved outer wrapper, since PHP reapplies block supports.
+ *
+ * @since 2.1.0
+ * @param string $content Rendered block content.
+ * @param string $class   Expected wrapper class.
+ * @return string
+ */
+function canwbe_unwrap_form_content( $content, $class ) {
+	if ( ! class_exists( 'WP_HTML_Tag_Processor' ) ) {
+		return $content;
+	}
+	$tags = new WP_HTML_Tag_Processor( $content );
+	if ( $tags->next_tag() && 'DIV' === $tags->get_tag() && $tags->has_class( $class )
+		&& preg_match( '/^\s*<div\b[^>]*>(.*)<\/div>\s*$/isD', $content, $matches ) ) {
+		return $matches[1];
+	}
+	return $content;
+}
 
 function canwbe_render_form_field( $attributes, $content, $block ) {
 	$context = $block->context;
@@ -188,7 +208,7 @@ function canwbe_render_form_field( $attributes, $content, $block ) {
 		'class' => 'canwbe-form-field',
 	) );
 
-	return sprintf( '<div %s>%s</div>', $wrapper_attributes, $content );
+	return sprintf( '<div %s>%s</div>', $wrapper_attributes, canwbe_unwrap_form_content( $content, 'canwbe-form-field' ) );
 }
 
 function canwbe_render_form_label( $attributes, $content, $block ) {
@@ -354,7 +374,7 @@ function canwbe_render_subscription_form_block( $attributes, $content, $block ) 
 			<?php canwbe_render_list_fields( $attributes ); ?>
 			<input type="hidden" name="action" value="canwbe_subscribe">
 
-			<?php echo $content; ?>
+			<?php echo canwbe_unwrap_form_content( $content, 'canwbe-subscription-form-wrapper' ); ?>
 		</form>
 	</div>
 

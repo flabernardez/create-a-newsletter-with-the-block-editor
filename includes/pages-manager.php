@@ -85,7 +85,7 @@ function canwbe_create_subscriber_dashboard_page() {
 function canwbe_replace_unsubscribe_link($content) {
     if (is_page() && is_user_logged_in()) {
         $user_id = get_current_user_id();
-        $unsubscribe_url = esc_url(home_url('/unsubscribe/?user_id=' . $user_id));
+        $unsubscribe_url = wp_nonce_url( home_url( '/unsubscribe/?user_id=' . $user_id ), 'canwbe_unsubscribe_' . $user_id );
         $content = str_replace('{{unsubscribe_link}}', $unsubscribe_url, $content);
     }
     return $content;
@@ -100,15 +100,17 @@ function canwbe_handle_unsubscribe_request() {
         $user_id = intval($_GET['user_id']);
         $current_user_id = get_current_user_id();
 
-        if ($user_id === $current_user_id) {
-            // Include necessary file for wp_delete_user
-            require_once(ABSPATH . 'wp-admin/includes/user.php');
-
+        if ( $user_id && $user_id === $current_user_id && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ) ), 'canwbe_unsubscribe_' . $user_id ) ) {
             $user = get_user_by('id', $user_id);
 
-            if ($user) {
-                // Delete the user
-                wp_delete_user($user_id);
+            if ( $user && canwbe_is_list_subscriber( $user_id ) ) {
+                // Unsubscribing must never delete a WordPress or customer account.
+                $roles = canwbe_is_newsletter_subscriber( $user_id ) ? array( canwbe_get_default_list_role() ) : array_keys( canwbe_get_user_lists( $user ) );
+                foreach ( $roles as $role ) {
+                    $user->remove_role( $role );
+                }
+                delete_user_meta( $user_id, 'canwbe_unsubscribe_token' );
+                delete_user_meta( $user_id, 'cnfw_unsubscribe_token' );
 
                 // Redirect to unsubscribe confirmation page
                 wp_redirect(home_url('/unsubscribe/'));
@@ -129,16 +131,22 @@ add_action('template_redirect', 'canwbe_handle_unsubscribe_request');
  * Handle email login and redirect to subscriber dashboard
  */
 function canwbe_handle_email_login() {
-    canwbe_maybe_recover_fragment_params('canwbe_login');
+    $legacy = isset( $_GET['cnfw_login'] );
+    $flag   = $legacy ? 'cnfw_login' : 'canwbe_login';
+    canwbe_maybe_recover_fragment_params( $flag );
 
-    if (isset($_GET['canwbe_login']) && isset($_GET['user_id']) && isset($_GET['token'])) {
-        $user_id = intval($_GET['user_id']);
-        $token = sanitize_text_field($_GET['token']);
+    if ( isset( $_GET[ $flag ], $_GET['user_id'], $_GET['token'] ) && is_string( $_GET['token'] ) ) {
+        $user_id = absint( $_GET['user_id'] );
+        $token   = sanitize_text_field( wp_unslash( $_GET['token'] ) );
 
-        // Retrieve stored token for the user
-        $stored_token = get_user_meta($user_id, 'canwbe_unsubscribe_token', true);
+        $stored_token = get_user_meta( $user_id, $legacy ? 'cnfw_unsubscribe_token' : 'canwbe_unsubscribe_token', true );
+        $user         = get_userdata( $user_id );
 
-        if ($token === $stored_token) {
+        if ( $user && $token && is_string( $stored_token ) && hash_equals( $stored_token, $token )
+            && canwbe_is_list_subscriber( $user_id )
+            && ! array_diff( $user->roles, array_keys( canwbe_get_list_roles() ), array( 'subscriber' ) )
+            && ! array_diff( array_keys( array_filter( $user->allcaps ) ), $user->roles, array( 'read', 'level_0' ) )
+            && ! is_super_admin( $user_id ) ) {
             // Temporarily log in the user
             wp_set_current_user($user_id);
             wp_set_auth_cookie($user_id);
