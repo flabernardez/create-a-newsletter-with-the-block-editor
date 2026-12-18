@@ -1,0 +1,77 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Create a Newsletter with the Block Editor\n"
+"Language: es_ES\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "View profile"
+msgstr "Ver perfil"
+
+msgid "View more on Instagram"
+msgstr "Ver más en Instagram"
+
+msgid "Play the video"
+msgstr "Reproducir el vídeo"
+
+msgid "Like"
+msgstr "Me gusta"
+
+msgid "Comment"
+msgstr "Comentar"
+
+msgid "Share"
+msgstr "Compartir"
+
+msgid "Save"
+msgstr "Guardar"
+
+msgid "Animation, view it on the web"
+msgstr "Animación, mírala en la web"
+
+msgid "Statistics"
+msgstr "Estadísticas"
+
+msgid "Newsletter statistics"
+msgstr "Estadísticas de newsletters"
+
+msgid "Tracking requires WordPress 6.2 or newer."
+msgstr "El seguimiento requiere WordPress 6.2 o posterior."
+
+msgid "Access denied."
+msgstr "Acceso denegado."
+
+msgid "Settings saved."
+msgstr "Ajustes guardados."
+
+msgid "Track newsletter opens and clicks"
+msgstr "Registrar aperturas y clics de las newsletters"
+
+msgid "Uses a remote image and personalized links. Turning tracking off stops collection and keeps previous reports and links working. Test emails are excluded."
+msgstr "Se usa una imagen remota y enlaces personalizados. Al desactivar el seguimiento se dejan de registrar datos, se conservan los informes y los enlaces siguen funcionando. Se excluyen los correos de prueba."
+
+msgid "Rates use unique recipients accepted by the mailer, not confirmed deliveries. Image blocking, preloading and automated link checks can affect these estimates. A dash means no tracked sends."
+msgstr "Los porcentajes se calculan sobre destinatarios únicos aceptados por el sistema de envío, sin confirmación de entrega. El bloqueo o la precarga de imágenes y las comprobaciones automáticas de enlaces pueden alterar las cifras. Una raya indica que no hay envíos con seguimiento."
+
+msgid "Newsletter"
+msgstr "Newsletter"
+
+msgid "Sent"
+msgstr "Envíos aceptados"
+
+msgid "Recipients"
+msgstr "Destinatarios únicos"
+
+msgid "Opens"
+msgstr "Aperturas"
+
+msgid "Unique opens (%)"
+msgstr "Aperturas únicas (%)"
+
+msgid "Clicks"
+msgstr "Clics"
+
+msgid "Unique clickers (CTR)"
+msgstr "Destinatarios con clic (CTR)"
