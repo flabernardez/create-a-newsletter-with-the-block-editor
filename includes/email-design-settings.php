@@ -143,6 +143,15 @@ function canwbe_get_email_design_controls() {
 						'hide' => __( 'Hide it', 'create-a-newsletter-with-the-block-editor' ),
 					),
 				),
+				'title_align'   => array(
+					'label'   => __( 'Title alignment', 'create-a-newsletter-with-the-block-editor' ),
+					'type'    => 'select',
+					'options' => array(
+						'left'   => __( 'Left', 'create-a-newsletter-with-the-block-editor' ),
+						'center' => __( 'Center', 'create-a-newsletter-with-the-block-editor' ),
+						'right'  => __( 'Right', 'create-a-newsletter-with-the-block-editor' ),
+					),
+				),
 				'title_size'    => array(
 					'label' => __( 'Title size', 'create-a-newsletter-with-the-block-editor' ),
 					'type'  => 'number',

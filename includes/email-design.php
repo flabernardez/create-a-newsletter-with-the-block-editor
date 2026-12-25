@@ -237,6 +237,7 @@ function canwbe_get_theme_design_defaults() {
 		'link_background_color' => '',
 		'image_border_radius'  => 8,
 		'title_display'        => 'show',
+		'title_align'          => '',
 		'title_size'           => 32,
 		'title_color'          => '',
 	);
@@ -359,6 +360,7 @@ function canwbe_get_email_design_fields() {
 		'link_background_color' => 'color',
 		'image_border_radius'   => 'zeroint',
 		'title_display'         => 'enum',
+		'title_align'           => 'enum',
 		'title_size'            => 'int',
 		'title_color'           => 'color',
 	);
@@ -380,6 +382,7 @@ function canwbe_get_email_design_enum_values( $field ) {
 		'link_font_weight'     => array( 'normal', 'bold' ),
 		'link_text_decoration' => array( 'none', 'underline' ),
 		'title_display'        => array( 'show', 'hide' ),
+		'title_align'          => array( 'left', 'center', 'right' ),
 	);
 
 	return isset( $values[ $field ] ) ? $values[ $field ] : array();
@@ -871,14 +874,18 @@ function canwbe_render_email_document( $content_html, $design ) {
  *
  * @since 1.11.0
  *
+ * @param array $design Resolved email design.
  * @return string Placeholder HTML content.
  */
-function canwbe_get_email_preview_content() {
+function canwbe_get_email_preview_content( $design = array() ) {
 	$paragraph = __( 'Lorem ipsum dolor sit amet, consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua, ut enim ad minim veniam quis nostrud exercitation.', 'create-a-newsletter-with-the-block-editor' );
 
 	ob_start();
 	?>
 	<p><a href="#"><?php esc_html_e( 'This newsletter looks better on the web', 'create-a-newsletter-with-the-block-editor' ); ?></a></p>
+	<?php if ( 'hide' !== ( $design['title_display'] ?? 'show' ) ) : ?>
+		<h1 class="canwbe-newsletter-title"><?php esc_html_e( 'Newsletter title', 'create-a-newsletter-with-the-block-editor' ); ?></h1>
+	<?php endif; ?>
 	<h1><?php esc_html_e( 'Heading level 1', 'create-a-newsletter-with-the-block-editor' ); ?></h1>
 	<p><?php echo esc_html( $paragraph ); ?></p>
 	<p><?php echo esc_html( $paragraph ); ?> <a href="#"><?php esc_html_e( 'This is a link', 'create-a-newsletter-with-the-block-editor' ); ?></a>.</p>
@@ -908,7 +915,7 @@ function canwbe_get_email_preview_content() {
  */
 function canwbe_render_email_preview( $preview = array() ) {
 	$design  = canwbe_get_email_design( 0, $preview );
-	$content = canwbe_prepare_gutenberg_email_layout( canwbe_get_email_preview_content(), $design );
+	$content = canwbe_prepare_gutenberg_email_layout( canwbe_get_email_preview_content( $design ), $design );
 
 	return canwbe_render_email_document( $content, $design );
 }

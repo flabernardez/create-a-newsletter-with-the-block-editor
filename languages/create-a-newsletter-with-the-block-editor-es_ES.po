@@ -75,3 +75,18 @@ msgstr "Clics"
 
 msgid "Unique clickers (CTR)"
 msgstr "Destinatarios con clic (CTR)"
+
+msgid "Newsletter title"
+msgstr "Título del boletín"
+
+msgid "Title alignment"
+msgstr "Alineación del título"
+
+msgid "Left"
+msgstr "Izquierda"
+
+msgid "Center"
+msgstr "Centro"
+
+msgid "Right"
+msgstr "Derecha"

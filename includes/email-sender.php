@@ -557,9 +557,14 @@ function canwbe_style_newsletter_title($document, $xpath, $design) {
     $size  = isset($design['title_size']) ? (int) $design['title_size'] : 32;
     $color = ! empty($design['title_color']) ? $design['title_color'] : $design['text_color'];
 
-    foreach ($titles as $title) {
-        canwbe_append_style($title, sprintf('font-size:%dpx;color:%s;', $size, $color));
-    }
+	$align = $design['title_align'] ?? '';
+	foreach ( $titles as $title ) {
+		canwbe_append_style( $title, sprintf( 'font-size:%dpx;color:%s;', $size, $color ) );
+		if ( in_array( $align, canwbe_get_email_design_enum_values( 'title_align' ), true ) ) {
+			$title->setAttribute( 'align', $align );
+			canwbe_append_style( $title, 'text-align:' . $align . ';' );
+		}
+	}
 }
 
 /**
