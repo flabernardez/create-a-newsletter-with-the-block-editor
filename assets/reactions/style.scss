@@ -11,7 +11,7 @@
 		gap: var(--wp--preset--spacing--20, .5em);
 		margin-block: var(--wp--preset--spacing--30, 1em);
 
-		> :is(button, a, span) {
+		@at-root :where(.wp-block-canwbe-reactions .canwbe-actions) > .wp-block-canwbe-reaction-button {
 			display: inline-flex;
 			align-items: center;
 			gap: .4em;
@@ -27,7 +27,8 @@
 			cursor: pointer;
 
 			&:is(:hover, [aria-pressed="true"], [aria-expanded="true"]) {
-				background: color-mix(in srgb, currentColor 9%, transparent);
+				outline: 1px solid currentColor;
+				outline-offset: 1px;
 			}
 
 			&:focus-visible {

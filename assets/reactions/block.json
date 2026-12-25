@@ -7,6 +7,7 @@
 	"icon": "heart",
 	"textdomain": "create-a-newsletter-with-the-block-editor",
 	"usesContext": [ "postId", "postType" ],
+	"allowedBlocks": [ "canwbe/reaction-button" ],
 	"attributes": { "fallback": { "type": "boolean", "default": false } },
 	"supports": {
 		"html": false,

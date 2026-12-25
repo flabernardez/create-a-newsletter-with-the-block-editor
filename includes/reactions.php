@@ -10,6 +10,24 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
+ * Lists the fixed actions in template order for the editor and web view.
+ *
+ * @since 4.1.0
+ * @return array
+ */
+function canwbe_reaction_labels() {
+	return array(
+		'like'     => __( 'Like', 'create-a-newsletter-with-the-block-editor' ),
+		'comment'  => __( 'Comment', 'create-a-newsletter-with-the-block-editor' ),
+		'share'    => __( 'Share', 'create-a-newsletter-with-the-block-editor' ),
+		'email'    => __( 'Email', 'create-a-newsletter-with-the-block-editor' ),
+		'whatsapp' => 'WhatsApp',
+		'story'    => __( 'Instagram story', 'create-a-newsletter-with-the-block-editor' ),
+		'download' => __( 'Download image', 'create-a-newsletter-with-the-block-editor' ),
+	);
+}
+
+/**
  * Registers the template block on sites with the Interactivity API.
  *
  * @since 4.0.0
@@ -25,14 +43,14 @@ function canwbe_register_reactions() {
 		'canwbeReactions',
 		array(
 			'title'   => __( 'Newsletter reactions', 'create-a-newsletter-with-the-block-editor' ),
-			'like'    => __( 'Like', 'create-a-newsletter-with-the-block-editor' ),
-			'comment' => __( 'Comment', 'create-a-newsletter-with-the-block-editor' ),
-			'share'   => __( 'Share', 'create-a-newsletter-with-the-block-editor' ),
+			'button'  => __( 'Reaction button', 'create-a-newsletter-with-the-block-editor' ),
+			'actions' => canwbe_reaction_labels(),
 		)
 	);
 	wp_register_script_module( 'canwbe-reactions-view', $url . 'view.js', array( '@wordpress/interactivity' ), CANWBE_VERSION );
 	wp_register_style( 'canwbe-reactions', $url . 'style.css', array(), CANWBE_VERSION );
-	register_block_type( CANWBE_PLUGIN_PATH . 'assets/reactions' );
+	register_block_type( CANWBE_PLUGIN_PATH . 'assets/reactions/button' );
+	register_block_type( CANWBE_PLUGIN_PATH . 'assets/reactions', array( 'skip_inner_blocks' => true ) );
 	add_action( 'wp_enqueue_scripts', 'canwbe_enqueue_reactions' );
 	add_action( 'wp_footer', 'canwbe_reaction_fallback', 5 );
 	register_post_meta(

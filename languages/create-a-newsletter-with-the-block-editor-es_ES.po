@@ -94,6 +94,9 @@ msgstr "Derecha"
 msgid "Newsletter reactions"
 msgstr "Reacciones del boletín"
 
+msgid "Reaction button"
+msgstr "Botón de reacción"
+
 msgid "Email"
 msgstr "Correo electrónico"
 
