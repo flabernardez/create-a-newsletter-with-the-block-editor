@@ -307,6 +307,12 @@ npm install
 npm run build
 ```
 
+## WordPress updates and releases
+
+Download [the installable ZIP](https://github.com/flabernardez/create-a-newsletter-with-the-block-editor/releases/latest/download/create-a-newsletter-with-the-block-editor.zip) and upload it under Plugins → Add New → Upload Plugin. Replace the existing version if prompted. Keep the plugin active on WordPress 5.8 or later to receive GitHub updates through Dashboard → Updates. Update permissions and outbound access to GitHub are required. WordPress sends its standard HTTP user agent to GitHub, which may include the site URL.
+
+Each push to `master` publishes one release from the final commit. For editor changes, run `npm run build` manually and commit `build/` together with `src/`. The release ZIP uses the major and minor numbers from `package.json` and the workflow run number minus one as its patch number. The source branch keeps the base version. Install the release asset instead of GitHub's source archives.
+
 ## 📝 Changelog
 
 ### Version 1.4 (Current)

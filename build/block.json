@@ -1,0 +1,105 @@
+{
+  "$schema": "https://schemas.wp.org/trunk/block.json",
+  "apiVersion": 3,
+  "name": "canwbe/subscription-form",
+  "version": "2.1.0",
+  "title": "Newsletter Subscription Form",
+  "category": "widgets",
+  "description": "A GDPR-compliant form for users to subscribe to your newsletter.",
+  "keywords": [
+    "newsletter",
+    "subscription",
+    "email",
+    "form",
+    "gdpr"
+  ],
+  "textdomain": "create-a-newsletter-with-the-block-editor",
+  "providesContext": {
+    "canwbe/showNameField": "showNameField"
+  },
+  "supports": {
+    "align": [
+      "wide",
+      "full"
+    ],
+    "spacing": {
+      "padding": true,
+      "margin": true,
+      "blockGap": true,
+      "__experimentalDefaultControls": {
+        "padding": true,
+        "margin": true,
+        "blockGap": true
+      }
+    },
+    "color": {
+      "background": true,
+      "text": true,
+      "link": true,
+      "gradients": true,
+      "__experimentalDefaultControls": {
+        "background": true,
+        "text": true
+      }
+    },
+    "typography": {
+      "fontSize": true,
+      "fontFamily": true,
+      "fontStyle": true,
+      "fontWeight": true,
+      "lineHeight": true,
+      "textDecoration": true,
+      "textTransform": true,
+      "__experimentalDefaultControls": {
+        "fontSize": true,
+        "fontFamily": true
+      }
+    },
+    "__experimentalBorder": {
+      "color": true,
+      "radius": true,
+      "width": true,
+      "style": true,
+      "__experimentalDefaultControls": {
+        "color": true,
+        "radius": true,
+        "width": true,
+        "style": true
+      }
+    },
+    "shadow": true
+  },
+  "attributes": {
+    "style": {
+      "type": "object",
+      "default": {
+        "spacing": {
+          "padding": {
+            "top": "var:preset|spacing|40",
+            "right": "var:preset|spacing|40",
+            "bottom": "var:preset|spacing|40",
+            "left": "var:preset|spacing|40"
+          },
+          "blockGap": "var:preset|spacing|20"
+        },
+        "border": {
+          "width": "1px",
+          "style": "solid",
+          "color": "#e0e0e0",
+          "radius": "8px"
+        }
+      }
+    },
+    "showNameField": {
+      "type": "boolean",
+      "default": true
+    },
+    "listRole": {
+      "type": "string",
+      "default": ""
+    }
+  },
+  "editorScript": "file:./index.js",
+  "editorStyle": "file:./index.css",
+  "style": "file:./style-index.css"
+}

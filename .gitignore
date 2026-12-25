@@ -14,7 +14,21 @@ yarn-error.log*
 # pnpm-lock.yaml
 
 # Build output and generated files
-build/
+# Keep the manually compiled WordPress files in build/ for releases.
+build/*.map
+/*.png
+/*.jpg
+/*.jpeg
+/*.webp
+/*.pdf
+*.zip
+*.sql*
+*.csv
+*.pem
+*.key
+.env.*
+!.env.example
+screenshots/
 dist/
 *.tsbuildinfo
 .cache/

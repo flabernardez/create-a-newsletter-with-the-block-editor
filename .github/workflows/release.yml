@@ -1,0 +1,38 @@
+name: Publish WordPress plugin
+on:
+  push:
+    branches: [master]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package and validate plugin
+        run: |
+          set -euo pipefail
+          slug=create-a-newsletter-with-the-block-editor
+          version=$(node -p "require('./package.json').version.split('.').slice(0,2).join('.')").$((GITHUB_RUN_NUMBER - 1))
+          echo "TAG=v$version" >> "$GITHUB_ENV"
+          echo "ZIP=$slug.zip" >> "$GITHUB_ENV"
+          test -s build/index.js
+          test -s build/index.asset.php
+          test -s build/block.json
+          mkdir "$slug"
+          cp -R "$slug.php" assets build includes languages readme.txt "$slug/"
+          sed -i -E "s/^( \\* Version: +)[0-9.]+/\\1$version/;s/(define\\('CANWBE_VERSION', ')[0-9.]+/\\1$version/" "$slug/$slug.php"
+          sed -i "s/^Stable tag:.*/Stable tag: $version/" "$slug/readme.txt"
+          grep -Fx " * Version:     $version" "$slug/$slug.php"
+          grep -Fx "define('CANWBE_VERSION', '$version');" "$slug/$slug.php"
+          find "$slug" -name '*.php' -print0 | xargs -0 -n1 php -l
+          zip -qr "$slug.zip" "$slug"
+          unzip -tq "$slug.zip"
+      - name: Publish installable ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --title "$TAG" \
+            --notes "Install the attached $ZIP in WordPress. Changes: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA"

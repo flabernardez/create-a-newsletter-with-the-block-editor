@@ -2,10 +2,10 @@
 Contributors: flabernardez
 Donate link: https://flabernardez.com/donate
 Tags: newsletter, email, subscribers, substack, block-editor, gutenberg, email-marketing, smtp, batch-sending
-Requires at least: 5.0
+Requires at least: 5.8
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 2.3.0
+Stable tag: 3.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -223,6 +223,9 @@ Yes! You can send newsletters to specific user roles, allowing you to segment yo
 7. Subscriber management with role-based targeting
 
 == Changelog ==
+
+= 3.0.0 =
+* Adds updates from GitHub Releases and newsletter title alignment.
 
 = 1.4.0 =
 * Added Newsletter Subscription Form Gutenberg block
