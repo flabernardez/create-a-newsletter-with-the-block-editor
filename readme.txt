@@ -5,7 +5,7 @@ Tags: newsletter, email, subscribers, substack, block-editor, gutenberg, email-m
 Requires at least: 5.8
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 3.1.0
+Stable tag: 4.0.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -224,8 +224,11 @@ Yes! You can send newsletters to specific user roles, allowing you to segment yo
 
 == Changelog ==
 
+= 4.0.0 =
+* Adds newsletter likes and sharing in emails and a template block using the WordPress Interactivity API (WordPress 6.5+).
+
 = 3.1.0 =
-* Links Donaciones Stripe 0.4.0 buttons to the open donation form on the web newsletter.
+* Links Donations for Stripe 0.4.0 buttons to the open donation form on the web newsletter.
 
 = 3.0.0 =
 * Adds updates from GitHub Releases and newsletter title alignment.

@@ -90,3 +90,24 @@ msgstr "Centro"
 
 msgid "Right"
 msgstr "Derecha"
+
+msgid "Newsletter reactions"
+msgstr "Reacciones del boletín"
+
+msgid "Email"
+msgstr "Correo electrónico"
+
+msgid "Instagram story"
+msgstr "Historia de Instagram"
+
+msgid "Download image"
+msgstr "Descargar imagen"
+
+msgid "Could not save your reaction. Please try again."
+msgstr "No se ha podido guardar tu reacción. Vuelve a intentarlo."
+
+msgid "Could not create the story. Please try again."
+msgstr "No se ha podido crear la historia. Vuelve a intentarlo."
+
+msgid "Save the image and add it to your Instagram story."
+msgstr "Guarda la imagen y añádela a tu historia de Instagram."

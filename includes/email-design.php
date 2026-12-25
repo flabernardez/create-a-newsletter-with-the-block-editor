@@ -916,6 +916,7 @@ function canwbe_get_email_preview_content( $design = array() ) {
 function canwbe_render_email_preview( $preview = array() ) {
 	$design  = canwbe_get_email_design( 0, $preview );
 	$content = canwbe_prepare_gutenberg_email_layout( canwbe_get_email_preview_content( $design ), $design );
+	$content .= canwbe_get_email_actions_html( '', $design );
 
 	return canwbe_render_email_document( $content, $design );
 }

@@ -158,7 +158,7 @@ function canwbe_prepare_email_content($post) {
 
     // After the layout pass on purpose: the button must not pick up the text link
     // styling, and this lands it just above the footer placeholder.
-    $message .= canwbe_get_comment_button_html($newsletter_link, $design);
+	$message .= canwbe_get_email_actions_html( $newsletter_link, $design );
 
     // Wrap in a centered, width-constrained document.
     $message = canwbe_render_email_document($message, $design);

@@ -1,0 +1,23 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "canwbe/reactions",
+	"title": "Newsletter reactions",
+	"category": "theme",
+	"icon": "heart",
+	"textdomain": "create-a-newsletter-with-the-block-editor",
+	"usesContext": [ "postId", "postType" ],
+	"attributes": { "fallback": { "type": "boolean", "default": false } },
+	"supports": {
+		"html": false,
+		"multiple": false,
+		"interactivity": true,
+		"spacing": { "margin": true, "padding": true },
+		"color": { "text": true, "background": true },
+		"typography": { "fontSize": true }
+	},
+	"editorScript": "canwbe-reactions-editor",
+	"viewScriptModule": "canwbe-reactions-view",
+	"style": "canwbe-reactions",
+	"render": "file:./render.php"
+}

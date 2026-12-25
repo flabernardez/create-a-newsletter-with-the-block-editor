@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Create a Newsletter with the Block Editor
  * Description: Creates a newsletter in Substack style using the content editor.
- * Version:     3.1.0
+ * Version:     4.0.0
  * Plugin URI:  https://github.com/flabernardez/create-a-newsletter-with-the-block-editor
  * Update URI:  https://github.com/flabernardez/create-a-newsletter-with-the-block-editor
  * Requires at least: 5.8
@@ -18,13 +18,14 @@ if (!defined('ABSPATH')) {
 }
 
 // Define plugin constants
-define('CANWBE_VERSION', '3.1.0');
+define('CANWBE_VERSION', '4.0.0');
 define( 'CANWBE_PLUGIN_FILE', __FILE__ );
 define('CANWBE_PLUGIN_URL', plugin_dir_url(__FILE__));
 define('CANWBE_PLUGIN_PATH', plugin_dir_path(__FILE__));
 
 // Include core functionality
 require_once CANWBE_PLUGIN_PATH . 'includes/github-updates.php';
+require_once CANWBE_PLUGIN_PATH . 'includes/reactions.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/core-functions.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/custom-post-type.php';
 require_once CANWBE_PLUGIN_PATH . 'includes/meta-fields.php';

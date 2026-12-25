@@ -1,0 +1,43 @@
+.wp-block-canwbe-reactions {
+	&[hidden], [hidden] {
+		display: none !important;
+	}
+
+	.canwbe-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
+		gap: var(--wp--preset--spacing--20, .5em);
+		margin-block: var(--wp--preset--spacing--30, 1em);
+
+		> :is(button, a, span) {
+			display: inline-flex;
+			align-items: center;
+			gap: .4em;
+			min-height: 44px;
+			padding: .5em 1em;
+			box-sizing: border-box;
+			border: 1px solid currentColor;
+			border-radius: 2em;
+			background: transparent;
+			color: inherit;
+			font: inherit;
+			text-decoration: none;
+			cursor: pointer;
+
+			&:is(:hover, [aria-pressed="true"], [aria-expanded="true"]) {
+				background: color-mix(in srgb, currentColor 9%, transparent);
+			}
+
+			&:focus-visible {
+				outline: 2px solid currentColor;
+				outline-offset: 3px;
+			}
+		}
+	}
+
+	[role="status"] {
+		text-align: center;
+	}
+}

@@ -307,6 +307,14 @@ npm install
 npm run build
 ```
 
+## Newsletter reactions (WordPress 6.5+)
+
+Insert **Newsletter reactions** in the single newsletter template in Appearance → Editor. The block shows a like counter, a comment link when comments are enabled, and sharing options. Before the block is placed, the links in the email reveal a fallback at the bottom of the newsletter. Email links only open controls; the reader confirms a like on the website.
+
+Signed-in readers vote per account. A guest's first like sets a first-party HTTP-only `canwbe_reader_` cookie for one year. Clearing cookies or using another browser permits a separate guest vote. Each like stores a pseudonymous per-newsletter identifier in private post metadata until withdrawn or the post is permanently deleted. Include these details in your site's privacy notice.
+
+Sharing uses the public permalink, without subscriber tracking parameters. The browser generates a 1080 × 1920 image locally, using the featured image when available on the same origin. On supported phones, select Instagram from the native share sheet if offered. Otherwise, save the image and add it to a story manually.
+
 ## WordPress updates and releases
 
 Download [the installable ZIP](https://github.com/flabernardez/create-a-newsletter-with-the-block-editor/releases/latest/download/create-a-newsletter-with-the-block-editor.zip) and upload it under Plugins → Add New → Upload Plugin. Replace the existing version if prompted. Keep the plugin active on WordPress 5.8 or later to receive GitHub updates through Dashboard → Updates. Update permissions and outbound access to GitHub are required. WordPress sends its standard HTTP user agent to GitHub, which may include the site URL.
