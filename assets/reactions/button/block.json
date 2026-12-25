@@ -1,0 +1,39 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "canwbe/reaction-button",
+	"title": "Reaction button",
+	"parent": [ "canwbe/reactions" ],
+	"category": "theme",
+	"icon": "button",
+	"textdomain": "create-a-newsletter-with-the-block-editor",
+	"attributes": { "action": { "type": "string" } },
+	"supports": {
+		"html": false,
+		"inserter": false,
+		"reusable": false,
+		"lock": false,
+		"color": {
+			"text": true, "background": true, "gradients": true,
+			"__experimentalDefaultControls": { "text": true, "background": true }
+		},
+		"typography": {
+			"fontSize": true, "lineHeight": true,
+			"__experimentalFontFamily": true, "__experimentalFontWeight": true,
+			"__experimentalFontStyle": true, "__experimentalLetterSpacing": true,
+			"__experimentalTextTransform": true,
+			"__experimentalDefaultControls": { "fontSize": true }
+		},
+		"spacing": {
+			"padding": true, "margin": true,
+			"__experimentalDefaultControls": { "padding": true }
+		},
+		"__experimentalBorder": {
+			"color": true, "radius": true, "style": true, "width": true,
+			"__experimentalDefaultControls": { "color": true, "radius": true, "style": true, "width": true }
+		},
+		"shadow": true
+	},
+	"editorScript": "canwbe-reactions-editor",
+	"render": "file:./render.php"
+}
