@@ -88,17 +88,31 @@ function canwbe_prepare_email_content($post) {
     $previous_post   = isset($GLOBALS['post']) ? $GLOBALS['post'] : null;
     $GLOBALS['post'] = $post;
 
-    // Lets canwbe_render_email_media() swap videos and embeds for linked images.
-    canwbe_email_render_mode(true);
-    $newsletter_content = apply_filters('the_content', $post->post_content);
-    canwbe_email_render_mode(false);
+	$newsletter_link = get_permalink( $post );
+	$donation_index  = 0;
+	/**
+	 * Numbers donation links separately for each rendering of the newsletter.
+	 *
+	 * @since 3.1.0
+	 * @return string Web destination for this donation.
+	 */
+	$donation_url = static function () use ( $newsletter_link, $post, &$donation_index ) {
+		return $newsletter_link . '#dst-donate-' . $post->ID . '-' . ++$donation_index;
+	};
 
-    $GLOBALS['post'] = $previous_post;
+	$previous_mode = canwbe_email_render_mode();
+	canwbe_email_render_mode( true );
+	add_filter( 'dst_email_url', $donation_url );
+	try {
+		$newsletter_content = apply_filters( 'the_content', $post->post_content );
+	} finally {
+		remove_filter( 'dst_email_url', $donation_url );
+		canwbe_email_render_mode( $previous_mode );
+		$GLOBALS['post'] = $previous_post;
+	}
 
     // Must happen before wp_kses_post() below, which strips iframes outright.
     $newsletter_content = canwbe_convert_embeds_for_email($newsletter_content);
-
-    $newsletter_link = get_permalink($post->ID);
 
     // Resolve the design tokens for this newsletter (theme defaults + overrides).
     $design = canwbe_get_email_design($post->ID);
