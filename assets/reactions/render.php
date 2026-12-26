@@ -38,6 +38,8 @@ foreach ( canwbe_reaction_labels() as $canwbe_action => $canwbe_label ) {
 	}
 }
 $canwbe_url   = get_permalink( $canwbe_id );
+$canwbe_accent = canwbe_reaction_preset( 'reaction_hover' );
+$canwbe_wrapper = $canwbe_accent ? array( 'style' => sprintf( '--canwbe-hover:var(--wp--preset--color--%s);', $canwbe_accent ) ) : array();
 $canwbe_title = wp_specialchars_decode( wp_strip_all_tags( get_the_title( $canwbe_id ) ), ENT_QUOTES );
 $canwbe_ctx   = array(
 	'newsletter' => $canwbe_id,
@@ -59,7 +61,7 @@ $canwbe_ctx   = array(
 	'download'   => '',
 );
 ?>
-<div <?php echo get_block_wrapper_attributes(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+<div <?php echo get_block_wrapper_attributes( $canwbe_wrapper ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 	data-wp-interactive="canwbe/reactions"
 	<?php echo wp_interactivity_data_wp_context( $canwbe_ctx ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
 	data-wp-init="callbacks.init" data-wp-on-window--hashchange="callbacks.target"

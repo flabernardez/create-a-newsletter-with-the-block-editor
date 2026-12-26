@@ -11,6 +11,7 @@
 }
 :where(.wp-block-canwbe-reactions .canwbe-actions) > .wp-block-canwbe-reaction-button {
   display: inline-flex;
+  position: relative;
   align-items: center;
   gap: 0.4em;
   box-sizing: border-box;
@@ -22,9 +23,17 @@
   text-decoration: none;
   cursor: pointer;
 }
-:where(.wp-block-canwbe-reactions .canwbe-actions) > .wp-block-canwbe-reaction-button:is(:hover, [aria-pressed=true], [aria-expanded=true]) {
-  outline: 1px solid currentColor;
-  outline-offset: 1px;
+:where(.wp-block-canwbe-reactions .canwbe-actions) > .wp-block-canwbe-reaction-button[aria-pressed=true] > [data-wp-text="state.heart"] {
+  color: var(--canwbe-heart-color, currentColor);
+}
+:where(.wp-block-canwbe-reactions .canwbe-actions) > .wp-block-canwbe-reaction-button:hover::before {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-color: var(--canwbe-hover, currentColor);
+  opacity: 0.1;
+  pointer-events: none;
+  content: "";
 }
 :where(.wp-block-canwbe-reactions .canwbe-actions) > .wp-block-canwbe-reaction-button:focus-visible {
   outline: 2px solid currentColor;

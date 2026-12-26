@@ -238,6 +238,8 @@ function canwbe_get_theme_design_defaults() {
 		'image_border_radius'  => 8,
 		'title_display'        => 'show',
 		'title_align'          => '',
+		'reaction_hover'       => '',
+		'reaction_heart'       => '',
 		'title_size'           => 32,
 		'title_color'          => '',
 	);
@@ -361,6 +363,8 @@ function canwbe_get_email_design_fields() {
 		'image_border_radius'   => 'zeroint',
 		'title_display'         => 'enum',
 		'title_align'           => 'enum',
+		'reaction_hover'        => 'enum',
+		'reaction_heart'        => 'enum',
 		'title_size'            => 'int',
 		'title_color'           => 'color',
 	);
@@ -378,6 +382,9 @@ function canwbe_get_email_design_fields() {
  * @return array Allowed values, empty if the field is not an enum.
  */
 function canwbe_get_email_design_enum_values( $field ) {
+	if ( in_array( $field, array( 'reaction_hover', 'reaction_heart' ), true ) ) {
+		return array_keys( canwbe_heart_palette() );
+	}
 	$values = array(
 		'link_font_weight'     => array( 'normal', 'bold' ),
 		'link_text_decoration' => array( 'none', 'underline' ),

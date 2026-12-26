@@ -16,7 +16,14 @@ if ( ! is_string( $canwbe_action ) || ! isset( $canwbe_labels[ $canwbe_action ] 
 }
 $canwbe_id    = get_queried_object_id();
 $canwbe_label = $canwbe_labels[ $canwbe_action ];
-$canwbe_attrs = get_block_wrapper_attributes( array( 'class' => 'wp-block-canwbe-reaction-button' ) );
+$canwbe_extra = array( 'class' => 'wp-block-canwbe-reaction-button' );
+if ( 'like' === $canwbe_action ) {
+	$canwbe_slug = canwbe_reaction_preset( 'reaction_heart', $attributes['heartColor'] ?? '' );
+	if ( $canwbe_slug ) {
+		$canwbe_extra['style'] = sprintf( '--canwbe-heart-color:var(--wp--preset--color--%s);', $canwbe_slug );
+	}
+}
+$canwbe_attrs = get_block_wrapper_attributes( $canwbe_extra );
 if ( in_array( $canwbe_action, array( 'email', 'whatsapp' ), true ) ) {
 	$canwbe_title = wp_specialchars_decode( wp_strip_all_tags( get_the_title( $canwbe_id ) ), ENT_QUOTES );
 	$canwbe_url   = get_permalink( $canwbe_id );

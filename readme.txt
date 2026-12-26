@@ -5,7 +5,7 @@ Tags: newsletter, email, subscribers, substack, block-editor, gutenberg, email-m
 Requires at least: 5.8
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 4.1.5
+Stable tag: 4.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -223,6 +223,9 @@ Yes! You can send newsletters to specific user roles, allowing you to segment yo
 7. Subscriber management with role-based targeting
 
 == Changelog ==
+
+= 4.2.0 =
+* Adds a theme color picker for the filled heart and removes the active outline.
 
 = 4.1.5 =
 * Removes fixed padding and minimum height from reaction buttons so the editor controls their spacing.

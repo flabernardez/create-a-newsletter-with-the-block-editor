@@ -28,6 +28,57 @@ function canwbe_reaction_labels() {
 }
 
 /**
+ * Prioritizes highlight and accent presets while retaining theme palette names.
+ *
+ * @since 4.2.0
+ * @return array
+ */
+function canwbe_heart_palette() {
+	if ( ! function_exists( 'wp_get_global_settings' ) ) {
+		return array();
+	}
+	$palette = wp_get_global_settings( array( 'color', 'palette' ) );
+	$colors  = $palette['theme'] ?? array();
+	if ( empty( $colors ) ) {
+		$colors = $palette['default'] ?? array();
+	}
+	$colors = array_merge( $colors, $palette['custom'] ?? array() );
+	$groups = array( array(), array(), array() );
+	foreach ( $colors as $color ) {
+		if ( empty( $color['slug'] ) || empty( $color['color'] ) ) {
+			continue;
+		}
+		$slug  = sanitize_key( $color['slug'] );
+		$group = preg_match( '/^highlight/', $slug ) ? 0 : ( preg_match( '/^accent|^vivid-red$/', $slug ) ? 1 : 2 );
+		$groups[ $group ][ $slug ] = array(
+			'slug'  => $slug,
+			'name'  => $color['name'] ?? $slug,
+			'color' => $color['color'],
+		);
+	}
+	return $groups[0] + $groups[1] + $groups[2];
+}
+
+/**
+ * Resolves a reaction preset against the current theme and site settings.
+ *
+ * @since 4.2.0
+ * @param string $field Design setting.
+ * @param string $local Optional block override.
+ * @return string
+ */
+function canwbe_reaction_preset( $field, $local = '' ) {
+	$palette = canwbe_heart_palette();
+	$design  = canwbe_get_global_design_overrides();
+	foreach ( array( $local, $design[ $field ] ?? '' ) as $slug ) {
+		if ( is_string( $slug ) && isset( $palette[ $slug ] ) ) {
+			return $slug;
+		}
+	}
+	return (string) array_key_first( $palette );
+}
+
+/**
  * Registers the template block on sites with the Interactivity API.
  *
  * @since 4.0.0
@@ -37,7 +88,7 @@ function canwbe_register_reactions() {
 		return;
 	}
 	$url = CANWBE_PLUGIN_URL . 'assets/reactions/';
-	wp_register_script( 'canwbe-reactions-editor', $url . 'editor.js', array( 'wp-blocks', 'wp-block-editor', 'wp-element' ), CANWBE_VERSION, true );
+	wp_register_script( 'canwbe-reactions-editor', $url . 'editor.js', array( 'wp-blocks', 'wp-block-editor', 'wp-element', 'wp-components' ), CANWBE_VERSION, true );
 	wp_localize_script(
 		'canwbe-reactions-editor',
 		'canwbeReactions',
@@ -45,6 +96,10 @@ function canwbe_register_reactions() {
 			'title'   => __( 'Newsletter reactions', 'create-a-newsletter-with-the-block-editor' ),
 			'button'  => __( 'Reaction button', 'create-a-newsletter-with-the-block-editor' ),
 			'actions' => canwbe_reaction_labels(),
+			'heart'   => __( 'Active heart color', 'create-a-newsletter-with-the-block-editor' ),
+			'palette' => array_values( canwbe_heart_palette() ),
+			'active'  => canwbe_reaction_preset( 'reaction_heart' ),
+			'hover'   => canwbe_reaction_preset( 'reaction_hover' ),
 		)
 	);
 	wp_register_script_module( 'canwbe-reactions-view', $url . 'view.js', array( '@wordpress/interactivity' ), CANWBE_VERSION );

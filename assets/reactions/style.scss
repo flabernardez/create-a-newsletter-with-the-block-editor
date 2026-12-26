@@ -13,6 +13,7 @@
 
 		@at-root :where(.wp-block-canwbe-reactions .canwbe-actions) > .wp-block-canwbe-reaction-button {
 			display: inline-flex;
+			position: relative;
 			align-items: center;
 			gap: .4em;
 			box-sizing: border-box;
@@ -24,9 +25,18 @@
 			text-decoration: none;
 			cursor: pointer;
 
-			&:is(:hover, [aria-pressed="true"], [aria-expanded="true"]) {
-				outline: 1px solid currentColor;
-				outline-offset: 1px;
+			&[aria-pressed="true"] > [data-wp-text="state.heart"] {
+				color: var(--canwbe-heart-color, currentColor);
+			}
+
+			&:hover::before {
+				position: absolute;
+				inset: 0;
+				border-radius: inherit;
+				background-color: var(--canwbe-hover, currentColor);
+				opacity: .1;
+				pointer-events: none;
+				content: "";
 			}
 
 			&:focus-visible {

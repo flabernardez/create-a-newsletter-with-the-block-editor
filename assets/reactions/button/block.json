@@ -7,7 +7,10 @@
 	"category": "theme",
 	"icon": "button",
 	"textdomain": "create-a-newsletter-with-the-block-editor",
-	"attributes": { "action": { "type": "string" } },
+	"attributes": {
+		"action": { "type": "string" },
+		"heartColor": { "type": "string" }
+	},
 	"supports": {
 		"html": false,
 		"inserter": false,

@@ -97,6 +97,18 @@ msgstr "Reacciones del boletín"
 msgid "Reaction button"
 msgstr "Botón de reacción"
 
+msgid "Active heart color"
+msgstr "Color del corazón activo"
+
+msgid "Web reactions"
+msgstr "Reacciones en la web"
+
+msgid "Button hover background"
+msgstr "Fondo al pasar el ratón"
+
+msgid "These colors apply to the website only. The hover background uses 10% opacity. The Like block can override the heart color."
+msgstr "Estos colores solo se aplican en la web. Al pasar el ratón, el fondo se muestra con un 10 % de opacidad. Puedes cambiar el color del corazón en el bloque «Me gusta»."
+
 msgid "Email"
 msgstr "Correo electrónico"
 

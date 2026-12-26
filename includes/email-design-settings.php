@@ -131,6 +131,22 @@ function canwbe_get_email_design_controls() {
 				),
 			),
 		),
+		'reactions' => array(
+			'title'       => __( 'Web reactions', 'create-a-newsletter-with-the-block-editor' ),
+			'description' => __( 'These colors apply to the website only. The hover background uses 10% opacity. The Like block can override the heart color.', 'create-a-newsletter-with-the-block-editor' ),
+			'fields'      => array(
+				'reaction_hover' => array(
+					'label'   => __( 'Button hover background', 'create-a-newsletter-with-the-block-editor' ),
+					'type'    => 'select',
+					'options' => wp_list_pluck( canwbe_heart_palette(), 'name', 'slug' ),
+				),
+				'reaction_heart' => array(
+					'label'   => __( 'Active heart color', 'create-a-newsletter-with-the-block-editor' ),
+					'type'    => 'select',
+					'options' => wp_list_pluck( canwbe_heart_palette(), 'name', 'slug' ),
+				),
+			),
+		),
 		'title'    => array(
 			'title'       => __( 'Newsletter title', 'create-a-newsletter-with-the-block-editor' ),
 			'description' => __( 'The title shown inside the email, right below the link to the web version.', 'create-a-newsletter-with-the-block-editor' ),
